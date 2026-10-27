@@ -1,0 +1,70 @@
+{
+  "note": "angles in degrees clockwise from 12 o'clock",
+  "tach": {
+    "center": [
+      400,
+      400
+    ],
+    "sweep_deg": [
+      -125,
+      125
+    ],
+    "range": [
+      0,
+      8000
+    ],
+    "red_from": 7000,
+    "needle_length": 330,
+    "odometer_box": [
+      290,
+      548,
+      510,
+      612
+    ]
+  },
+  "speedo": {
+    "center": [
+      240,
+      240
+    ],
+    "sweep_deg": [
+      -128,
+      128
+    ],
+    "range": [
+      0,
+      120
+    ],
+    "needle_length": 196
+  },
+  "fuel": {
+    "center": [
+      104,
+      244
+    ],
+    "sweep_deg": [
+      40,
+      140
+    ],
+    "range": [
+      0,
+      100
+    ],
+    "needle_length": 92
+  },
+  "temp": {
+    "center": [
+      376,
+      244
+    ],
+    "sweep_deg": [
+      -40,
+      -140
+    ],
+    "range": [
+      0,
+      100
+    ],
+    "needle_length": 92
+  }
+}
