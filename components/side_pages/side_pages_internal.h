@@ -41,6 +41,9 @@ typedef struct {
     uint32_t dim;
     uint32_t accent;  /* classic red, graphite blue */
     uint32_t accent2; /* secondary highlight */
+    uint32_t warn;      /* air out, hot, offline */
+    uint32_t on_accent; /* text on an accent fill */
+    uint32_t fill;      /* lit gauge fill: classic white, graphite accent */
 } side_palette_t;
 
 const side_palette_t *side_palette(bool graphite);
@@ -72,9 +75,34 @@ extern const side_page_ops_t peaks_page_ops;
 /* 0-30, 0-60, 1/8 and 1/4 mile timer; hold to reset. */
 extern const side_page_ops_t timer_page_ops;
 
+/* Rounded touch button with a centred label; colour it with
+ * side_button_style(). */
+lv_obj_t *side_button_create(lv_obj_t *parent, int32_t x, int32_t y,
+                             int32_t width, int32_t height, int32_t radius,
+                             const char *text, const lv_font_t *font);
+void side_button_style(lv_obj_t *button, uint32_t background, uint32_t border,
+                       uint32_t text);
+lv_obj_t *side_button_label(lv_obj_t *button);
+/* True when a CLICKED event was a deliberate tap: no swipe, little travel. */
+bool side_touch_was_tap(lv_event_t *event);
+
 /* ---- Air Ride ------------------------------------------------------------ */
 
+/* Touch controller: targets, raise/lower, compressor, air out. */
 void air_page_create(lv_obj_t *screen, const side_air_backend_t *backend);
 void air_page_set_graphite(bool graphite);
-/* Releases any held command and closes the adjustment overlay. */
+void air_page_enter(void);
+/* Releases any held command. */
 void air_page_leave(void);
+
+/* Always-on pressure view in one of three layouts. */
+void pressure_page_create(lv_obj_t *screen, const side_air_backend_t *backend);
+void pressure_page_apply_settings(const cluster_left_settings_t *settings);
+void pressure_page_set_offline(bool offline);
+
+/* ---- Climate ------------------------------------------------------------- */
+
+/* Touch controller: temperature, fan and mode. */
+void climate_page_create(lv_obj_t *screen,
+                         const side_climate_backend_t *backend);
+void climate_page_set_graphite(bool graphite);

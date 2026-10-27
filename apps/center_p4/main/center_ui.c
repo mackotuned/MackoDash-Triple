@@ -4,11 +4,31 @@
 
 #include "esp_cache.h"
 #include "esp_heap_caps.h"
+#include "cluster_protocol.h"
+#include "settings_schema.h"
 #include "esp_log.h"
 #include "src/image/lv_image_decoder_private.h"
 #include "src/misc/cache/instance/lv_image_cache.h"
 
 static const char *TAG = "center_ui";
+
+const center_palette_t *center_palette(size_t theme)
+{
+    static const center_palette_t palettes[CLUSTER_THEME_COUNT] = {
+        [CLUSTER_THEME_CLASSIC] = {
+            .background = 0x0B0B0C, .track = 0x2C2C2F, .line = 0x3A3A3D,
+            .text = 0xECECE7, .dim = 0x969692, .accent = 0xE81E1E,
+            .warn = 0xE81E1E, .fill = 0xECECE7,
+        },
+        [CLUSTER_THEME_GRAPHITE] = {
+            .background = 0x101317, .track = 0x262A30, .line = 0x323840,
+            .text = 0xEEF0F2, .dim = 0x868D97, .accent = 0x5EC8F2,
+            .warn = 0xFF564A, .fill = 0x5EC8F2,
+        },
+    };
+    return &palettes[theme < CLUSTER_THEME_COUNT ? theme
+                                                 : CLUSTER_THEME_CLASSIC];
+}
 
 lv_obj_t *center_ui_label_create(lv_obj_t *parent, const char *text,
                                  const lv_font_t *font, uint32_t color)

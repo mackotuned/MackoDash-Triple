@@ -9,9 +9,11 @@
 extern "C" {
 #endif
 
-#define CLUSTER_SETTINGS_SCHEMA_VERSION 5U
-/* Version 4 records are a prefix of version 5; new fields take defaults. */
-#define CLUSTER_SETTINGS_SCHEMA_PREVIOUS_VERSION 4U
+#define CLUSTER_SETTINGS_SCHEMA_VERSION 6U
+/* Version 5 records are a prefix of version 6; new fields take defaults. */
+#define CLUSTER_SETTINGS_SCHEMA_PREVIOUS_VERSION 5U
+/* Pressure page layouts (cluster_pressure_style_t). */
+#define CLUSTER_SETTINGS_PRESSURE_STYLE_COUNT 3U
 #define CLUSTER_SHIFT_STAGE_COUNT 3U
 #define CLUSTER_WARNING_THRESHOLD_COUNT 20U
 #define CLUSTER_AIR_RIDE_PRESET_COUNT 6U
@@ -90,6 +92,8 @@ typedef struct {
     vehicle_data_channel_t right_value_channels[CLUSTER_LEFT_VALUE_SLOT_COUNT];
     vehicle_data_channel_t left_gauge_channels[CLUSTER_GAUGE_SLOT_COUNT];
     vehicle_data_channel_t right_gauge_channels[CLUSTER_GAUGE_SLOT_COUNT];
+    /* Added in schema 6. */
+    uint8_t pressure_style; /* cluster_pressure_style_t */
 } cluster_screen_layout_settings_t;
 
 typedef struct {

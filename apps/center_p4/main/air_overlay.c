@@ -5,283 +5,235 @@
 #include "air_link.h"
 #include "center_ui.h"
 #include "cluster_protocol.h"
-#include "settings_schema.h"
+#include "dash_fonts.h"
 
-#define AIRCTL_PNG(name) \
-    extern const uint8_t name##_start[] asm("_binary_" #name "_png_start"); \
-    extern const uint8_t name##_end[] asm("_binary_" #name "_png_end")
-AIRCTL_PNG(pressure_800_bg);
-AIRCTL_PNG(car_none); AIRCTL_PNG(car_all); AIRCTL_PNG(car_front);
-AIRCTL_PNG(car_rear); AIRCTL_PNG(car_fl); AIRCTL_PNG(car_fr);
-AIRCTL_PNG(car_rl); AIRCTL_PNG(car_rr);
-AIRCTL_PNG(comp_off); AIRCTL_PNG(comp_auto); AIRCTL_PNG(comp_run);
-AIRCTL_PNG(graphite_pressure_800_bg);
-AIRCTL_PNG(graphite_car_none); AIRCTL_PNG(graphite_car_all);
-AIRCTL_PNG(graphite_car_front); AIRCTL_PNG(graphite_car_rear);
-AIRCTL_PNG(graphite_car_fl); AIRCTL_PNG(graphite_car_fr);
-AIRCTL_PNG(graphite_car_rl); AIRCTL_PNG(graphite_car_rr);
-AIRCTL_PNG(graphite_comp_off); AIRCTL_PNG(graphite_comp_auto);
-AIRCTL_PNG(graphite_comp_run);
-#define PNG_SPAN(name) {name##_start, name##_end}
-
-#define TANK_SEGMENT_COUNT 13U
+#define CORNER_COUNT 4U
+#define CORNER_FULL_PSI 150U
 #define TANK_FULL_PSI 200U
-#define CAR_IMAGE_COUNT 8U /* "none" plus one per air target */
-#define COMPRESSOR_IMAGE_COUNT 3U
+#define BAR_WIDTH 196
 
-typedef struct {
-    const uint8_t *start;
-    const uint8_t *end;
-} png_span_t;
-
-static const png_span_t background_pngs[CLUSTER_THEME_COUNT] = {
-    PNG_SPAN(pressure_800_bg), PNG_SPAN(graphite_pressure_800_bg),
+/* Corners each air target moves: FL, FR, RL, RR bits. */
+static const uint8_t corner_masks[CLUSTER_AIR_TARGET_COUNT] = {
+    0x0f, 0x03, 0x0c, 0x01, 0x02, 0x04, 0x08,
 };
-static const png_span_t car_pngs[CLUSTER_THEME_COUNT][CAR_IMAGE_COUNT] = {
-    {PNG_SPAN(car_none), PNG_SPAN(car_all), PNG_SPAN(car_front),
-     PNG_SPAN(car_rear), PNG_SPAN(car_fl), PNG_SPAN(car_fr), PNG_SPAN(car_rl),
-     PNG_SPAN(car_rr)},
-    {PNG_SPAN(graphite_car_none), PNG_SPAN(graphite_car_all),
-     PNG_SPAN(graphite_car_front), PNG_SPAN(graphite_car_rear),
-     PNG_SPAN(graphite_car_fl), PNG_SPAN(graphite_car_fr),
-     PNG_SPAN(graphite_car_rl), PNG_SPAN(graphite_car_rr)},
+static const char *const target_names[CLUSTER_AIR_TARGET_COUNT] = {
+    "ALL", "FRONT", "REAR", "FL", "FR", "RL", "RR",
 };
-static const png_span_t compressor_pngs[CLUSTER_THEME_COUNT]
-                                       [COMPRESSOR_IMAGE_COUNT] = {
-    {PNG_SPAN(comp_off), PNG_SPAN(comp_auto), PNG_SPAN(comp_run)},
-    {PNG_SPAN(graphite_comp_off), PNG_SPAN(graphite_comp_auto),
-     PNG_SPAN(graphite_comp_run)},
+static const char *const corner_names[CORNER_COUNT] = {
+    "FL PSI", "FR PSI", "RL PSI", "RR PSI",
 };
-
-static lv_image_dsc_t background_images[CLUSTER_THEME_COUNT];
-static lv_image_dsc_t car_images[CLUSTER_THEME_COUNT][CAR_IMAGE_COUNT];
-static lv_image_dsc_t compressor_images[CLUSTER_THEME_COUNT]
-                                       [COMPRESSOR_IMAGE_COUNT];
 
 static lv_obj_t *overlay;
-static lv_obj_t *backgrounds[CLUSTER_THEME_COUNT];
-static lv_obj_t *car_objects[CLUSTER_THEME_COUNT];
-static lv_obj_t *compressor_objects[CLUSTER_THEME_COUNT];
-static lv_obj_t *tank_segments[TANK_SEGMENT_COUNT];
-static lv_obj_t *pressure_labels[AIR_LINK_PRESSURE_COUNT];
-static lv_obj_t *link_label;
-static lv_obj_t *compressor_button;
+static lv_obj_t *title;
+static lv_obj_t *status_label;
+static lv_obj_t *car_body;
+static lv_obj_t *car_windows[2];
+static lv_obj_t *wheels[CORNER_COUNT];
+static lv_obj_t *corner_labels[CORNER_COUNT];
+static lv_obj_t *corner_values[CORNER_COUNT];
+static lv_obj_t *corner_tracks[CORNER_COUNT];
+static lv_obj_t *corner_fills[CORNER_COUNT];
+static lv_obj_t *tank_arc;
+static lv_obj_t *tank_label;
+static lv_obj_t *tank_value;
 static size_t active_theme = CLUSTER_THEME_CLASSIC;
 
-/* What is on screen, so updates only touch objects that change. */
+/* What is drawn, so refreshes only restyle on change. */
 static struct {
     bool valid;
     size_t theme;
-    size_t car_image;
-    size_t compressor_image;
-    size_t lit_segments;
-    uint8_t highlighted_corners;
-    bool connected;
+    uint8_t corners;
 } shown;
 
-static void compressor_button_event(lv_event_t *event)
+static lv_obj_t *box_create(int32_t x, int32_t y, int32_t width,
+                            int32_t height, int32_t radius)
 {
-    if (lv_event_get_code(event) != LV_EVENT_CLICKED) return;
-    air_link_state_t air;
-    air_link_get(&air);
-    if (!air.connected) return;
-    const bool currently_on = air.compressor_valid && air.compressor_on;
-    ESP_ERROR_CHECK_WITHOUT_ABORT(air_link_send_command(
-        currently_on ? CLUSTER_AIR_RIDE_COMPRESSOR_OFF
-                     : CLUSTER_AIR_RIDE_COMPRESSOR_ON));
+    lv_obj_t *box = lv_obj_create(overlay);
+    lv_obj_remove_style_all(box);
+    lv_obj_set_pos(box, x, y);
+    lv_obj_set_size(box, width, height);
+    lv_obj_set_style_radius(box, radius, LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(box, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_clickable(box, false);
+    return box;
 }
 
-static lv_obj_t *theme_image_create(const lv_image_dsc_t *source, int32_t x,
-                                    int32_t y)
+static lv_obj_t *label_at(const char *text, const lv_font_t *font, int32_t x,
+                          int32_t y, int32_t width, lv_text_align_t align)
 {
-    lv_obj_t *image = lv_image_create(overlay);
-    lv_image_set_src(image, source);
-    lv_obj_set_pos(image, x, y);
-    lv_obj_set_clickable(image, false);
-    center_ui_theme_image_set_active(image, false);
-    return image;
+    lv_obj_t *label = center_ui_label_create(overlay, text, font, 0xFFFFFF);
+    lv_obj_set_pos(label, x, y);
+    lv_obj_set_width(label, width);
+    lv_obj_set_style_text_align(label, align, LV_PART_MAIN);
+    return label;
+}
+
+static void text_color(lv_obj_t *label, uint32_t color)
+{
+    lv_obj_set_style_text_color(label, lv_color_hex(color), LV_PART_MAIN);
+}
+
+static void style(uint8_t corners)
+{
+    const center_palette_t *palette = center_palette(active_theme);
+    lv_obj_set_style_bg_color(overlay, lv_color_hex(palette->background),
+                              LV_PART_MAIN);
+    text_color(title, palette->dim);
+    lv_obj_set_style_border_color(car_body, lv_color_hex(palette->line),
+                                  LV_PART_MAIN);
+    for (size_t index = 0; index < 2U; ++index) {
+        lv_obj_set_style_bg_color(car_windows[index],
+                                  lv_color_hex(palette->line), LV_PART_MAIN);
+    }
+    for (size_t index = 0; index < CORNER_COUNT; ++index) {
+        const bool targeted = (corners & (1U << index)) != 0U;
+        lv_obj_set_style_bg_color(
+            wheels[index], lv_color_hex(targeted ? palette->accent
+                                                 : palette->track),
+            LV_PART_MAIN);
+        text_color(corner_labels[index],
+                   targeted ? palette->accent : palette->dim);
+        text_color(corner_values[index], palette->text);
+        lv_obj_set_style_bg_color(corner_tracks[index],
+                                  lv_color_hex(palette->track), LV_PART_MAIN);
+        lv_obj_set_style_bg_color(
+            corner_fills[index],
+            lv_color_hex(targeted ? palette->accent : palette->fill),
+            LV_PART_MAIN);
+    }
+    lv_obj_set_style_arc_color(tank_arc, lv_color_hex(palette->track),
+                               LV_PART_MAIN);
+    lv_obj_set_style_arc_color(tank_arc, lv_color_hex(palette->accent),
+                               LV_PART_INDICATOR);
+    text_color(tank_label, palette->dim);
+    text_color(tank_value, palette->text);
+    shown.theme = active_theme;
+    shown.corners = corners;
+    shown.valid = true;
 }
 
 void air_overlay_create(lv_obj_t *screen)
 {
-    static const lv_area_t pressure_areas[AIR_LINK_PRESSURE_COUNT] = {
-        [AIR_LINK_FRONT_LEFT] = {88, 300, 277, 385},
-        [AIR_LINK_FRONT_RIGHT] = {522, 300, 711, 385},
-        [AIR_LINK_REAR_LEFT] = {88, 488, 277, 573},
-        [AIR_LINK_REAR_RIGHT] = {522, 488, 711, 573},
-        [AIR_LINK_TANK] = {290, 120, 509, 207},
+    static const lv_point_t wheel_origins[CORNER_COUNT] = {
+        {306, 252}, {472, 252}, {306, 488}, {472, 488},
     };
-    /* Tank gauge segments, degrees clockwise from 3 o'clock. */
-    static const uint16_t tank_angles[TANK_SEGMENT_COUNT][2] = {
-        {218, 224}, {226, 232}, {234, 240}, {242, 248}, {250, 256},
-        {258, 264}, {266, 273}, {275, 281}, {283, 289}, {291, 297},
-        {299, 305}, {307, 313}, {315, 322},
+    static const lv_point_t corner_origins[CORNER_COUNT] = {
+        {92, 226}, {512, 226}, {92, 450}, {512, 450},
     };
 
-    overlay = center_ui_panel_create(screen, 0x090A0B);
+    overlay = center_ui_panel_create(screen, 0x0B0B0C);
+    title = label_at("AIR RIDE", &lv_font_montserrat_24, 200, 66, 400,
+                     LV_TEXT_ALIGN_CENTER);
+    lv_obj_set_style_text_letter_space(title, 6, LV_PART_MAIN);
+    status_label = label_at("", &lv_font_montserrat_14, 150, 114, 500,
+                            LV_TEXT_ALIGN_CENTER);
 
-    for (size_t theme = 0; theme < CLUSTER_THEME_COUNT; ++theme) {
-        center_ui_png_init(&background_images[theme],
-                           background_pngs[theme].start,
-                           background_pngs[theme].end, 800, 800);
-        center_ui_flatten_to_rgb565(&background_images[theme]);
-        backgrounds[theme] = theme_image_create(&background_images[theme], 0, 0);
+    /* Tank along the bottom edge, filling from the left. */
+    tank_arc = lv_arc_create(overlay);
+    lv_obj_set_size(tank_arc, 736, 736);
+    lv_obj_center(tank_arc);
+    lv_arc_set_bg_angles(tank_arc, 50, 130);
+    lv_arc_set_range(tank_arc, 0, TANK_FULL_PSI);
+    lv_arc_set_mode(tank_arc, LV_ARC_MODE_REVERSE);
+    lv_arc_set_value(tank_arc, 0);
+    lv_obj_remove_style(tank_arc, NULL, LV_PART_KNOB);
+    lv_obj_set_clickable(tank_arc, false);
+    lv_obj_set_style_arc_width(tank_arc, 16, LV_PART_MAIN);
+    lv_obj_set_style_arc_width(tank_arc, 16, LV_PART_INDICATOR);
+    lv_obj_set_style_arc_rounded(tank_arc, true, LV_PART_MAIN);
+    lv_obj_set_style_arc_rounded(tank_arc, true, LV_PART_INDICATOR);
+
+    car_body = box_create(326, 214, 148, 372, 56);
+    lv_obj_set_style_bg_opa(car_body, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(car_body, 3, LV_PART_MAIN);
+    car_windows[0] = box_create(350, 296, 100, 3, 1);
+    car_windows[1] = box_create(356, 506, 88, 3, 1);
+
+    for (size_t index = 0; index < CORNER_COUNT; ++index) {
+        wheels[index] = box_create(wheel_origins[index].x,
+                                   wheel_origins[index].y, 22, 62, 7);
+        const bool left = (index % 2U) == 0U;
+        const lv_text_align_t align = left ? LV_TEXT_ALIGN_RIGHT
+                                           : LV_TEXT_ALIGN_LEFT;
+        const int32_t x = corner_origins[index].x;
+        const int32_t y = corner_origins[index].y;
+        corner_labels[index] = label_at(corner_names[index],
+                                        &lv_font_montserrat_14, x, y,
+                                        BAR_WIDTH, align);
+        corner_values[index] = label_at("--", &dash_micro_72, x, y + 22,
+                                        BAR_WIDTH, align);
+        corner_tracks[index] = box_create(x, y + 110, BAR_WIDTH, 8, 4);
+        corner_fills[index] = lv_obj_create(corner_tracks[index]);
+        lv_obj_remove_style_all(corner_fills[index]);
+        lv_obj_set_size(corner_fills[index], 0, 8);
+        lv_obj_set_style_radius(corner_fills[index], 4, LV_PART_MAIN);
+        lv_obj_set_style_bg_opa(corner_fills[index], LV_OPA_COVER,
+                                LV_PART_MAIN);
+        /* Left-side bars fill toward the car. */
+        lv_obj_align(corner_fills[index],
+                     left ? LV_ALIGN_RIGHT_MID : LV_ALIGN_LEFT_MID, 0, 0);
     }
 
-    for (size_t index = 0; index < TANK_SEGMENT_COUNT; ++index) {
-        lv_obj_t *segment = lv_arc_create(overlay);
-        tank_segments[index] = segment;
-        lv_obj_set_size(segment, 766, 766);
-        lv_obj_center(segment);
-        lv_arc_set_bg_angles(segment, tank_angles[index][0],
-                             tank_angles[index][1]);
-        lv_obj_remove_style(segment, NULL, LV_PART_KNOB);
-        lv_obj_remove_style(segment, NULL, LV_PART_INDICATOR);
-        lv_obj_set_style_arc_width(segment, 21, LV_PART_MAIN);
-        lv_obj_set_style_arc_rounded(segment, false, LV_PART_MAIN);
-        lv_obj_set_style_arc_color(segment, lv_color_hex(0xECECE7),
-                                   LV_PART_MAIN);
-        lv_obj_set_clickable(segment, false);
-        lv_obj_set_hidden(segment, true);
-    }
-
-    for (size_t theme = 0; theme < CLUSTER_THEME_COUNT; ++theme) {
-        for (size_t index = 0; index < CAR_IMAGE_COUNT; ++index) {
-            center_ui_png_init(&car_images[theme][index],
-                               car_pngs[theme][index].start,
-                               car_pngs[theme][index].end, 264, 392);
-        }
-        car_objects[theme] = theme_image_create(&car_images[theme][0], 268, 226);
-        for (size_t index = 0; index < COMPRESSOR_IMAGE_COUNT; ++index) {
-            center_ui_png_init(&compressor_images[theme][index],
-                               compressor_pngs[theme][index].start,
-                               compressor_pngs[theme][index].end, 208, 160);
-        }
-        compressor_objects[theme] =
-            theme_image_create(&compressor_images[theme][0], 296, 626);
-    }
-
-    for (size_t index = 0; index < AIR_LINK_PRESSURE_COUNT; ++index) {
-        const lv_area_t *area = &pressure_areas[index];
-        pressure_labels[index] = center_ui_label_create(
-            overlay, "--", &lv_font_montserrat_48, 0xECECE7);
-        lv_obj_set_pos(pressure_labels[index], area->x1, area->y1);
-        lv_obj_set_size(pressure_labels[index], lv_area_get_width(area),
-                        lv_area_get_height(area));
-    }
-    link_label = center_ui_label_create(overlay, "AIR OFFLINE",
-                                        &lv_font_montserrat_14, 0xFF4D3D);
-    lv_obj_align(link_label, LV_ALIGN_TOP_MID, 0, 205);
-
-    compressor_button = lv_button_create(overlay);
-    lv_obj_set_pos(compressor_button, 340, 628);
-    lv_obj_set_size(compressor_button, 120, 120);
-    lv_obj_set_style_bg_opa(compressor_button, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(compressor_button, 0, LV_PART_MAIN);
-    lv_obj_add_event_cb(compressor_button, compressor_button_event,
-                        LV_EVENT_CLICKED, NULL);
+    tank_label = label_at("TANK", &lv_font_montserrat_14, 300, 612, 200,
+                          LV_TEXT_ALIGN_CENTER);
+    tank_value = label_at("--", &dash_micro_56, 250, 634, 300,
+                          LV_TEXT_ALIGN_CENTER);
+    style(corner_masks[CLUSTER_AIR_TARGET_ALL]);
 }
 
 void air_overlay_set_theme(size_t theme)
 {
     active_theme = theme;
-    for (size_t index = 0; index < CLUSTER_THEME_COUNT; ++index) {
-        const bool active = index == theme;
-        center_ui_theme_image_set_active(backgrounds[index], active);
-        center_ui_theme_image_set_active(car_objects[index], active);
-        center_ui_theme_image_set_active(compressor_objects[index], active);
-    }
-    lv_image_set_src(car_objects[theme], &car_images[theme][0]);
-    lv_image_set_src(compressor_objects[theme], &compressor_images[theme][0]);
     shown.valid = false;
 }
 
-void air_overlay_update(bool forced_open)
+void air_overlay_update(bool open)
 {
-    /* Corners each knob target moves: FL, FR, RL, RR bits. */
-    static const uint8_t corner_masks[CLUSTER_AIR_TARGET_COUNT] = {
-        0x0f, 0x03, 0x0c, 0x01, 0x02, 0x04, 0x08,
-    };
-
-    air_link_state_t air;
-    air_link_get(&air);
-    const bool open = forced_open || (air.fresh && air.adjustment_open);
     lv_obj_set_hidden(overlay, !open);
     if (!open) return;
 
-    const size_t theme = active_theme;
-    const bool redraw_all = !shown.valid || shown.theme != theme;
-    const bool graphite = theme == CLUSTER_THEME_GRAPHITE;
-    const uint32_t accent_rgb = graphite ? 0x5EC8F2U : 0xE81E1EU;
-    const uint32_t text_rgb = graphite ? 0xEEF0F2U : 0xECECE7U;
+    air_link_state_t air;
+    air_link_get(&air);
+    const bool connected = air.fresh && air.connected;
+    const bool valid = connected && air.pressure_valid;
     const uint8_t target = air.adjustment_target < CLUSTER_AIR_TARGET_COUNT
         ? air.adjustment_target : CLUSTER_AIR_TARGET_ALL;
-
-    const size_t car_image = target + 1U;
-    if (redraw_all || shown.car_image != car_image) {
-        lv_image_set_src(car_objects[theme], &car_images[theme][car_image]);
-        shown.car_image = car_image;
+    if (!shown.valid || shown.theme != active_theme ||
+        shown.corners != corner_masks[target]) {
+        style(corner_masks[target]);
     }
 
-    char text[8];
-    for (size_t index = 0; index < AIR_LINK_PRESSURE_COUNT; ++index) {
-        if (air.pressure_valid) {
-            snprintf(text, sizeof(text), "%u", (unsigned)air.psi[index]);
-        } else {
-            snprintf(text, sizeof(text), "--");
-        }
-        center_ui_label_set_text(pressure_labels[index], text);
+    char text[64];
+    if (!air.fresh) {
+        snprintf(text, sizeof(text), "RIGHT DISPLAY OFFLINE");
+    } else if (!air.connected) {
+        snprintf(text, sizeof(text), "AIR OFFLINE");
+    } else {
+        snprintf(text, sizeof(text), "COMP %s      TARGET %s",
+                 !air.compressor_valid ? "--"
+                 : air.compressor_on   ? "ON" : "OFF",
+                 target_names[target]);
     }
-    if (redraw_all || shown.highlighted_corners != corner_masks[target]) {
-        for (size_t corner = 0; corner < 4U; ++corner) {
-            const bool highlighted = (corner_masks[target] & (1U << corner)) != 0U;
-            lv_obj_set_style_text_color(
-                pressure_labels[corner],
-                lv_color_hex(highlighted ? accent_rgb : text_rgb), LV_PART_MAIN);
-        }
-        shown.highlighted_corners = corner_masks[target];
-    }
+    center_ui_label_set_text(status_label, text);
+    const center_palette_t *palette = center_palette(active_theme);
+    text_color(status_label, connected ? palette->dim : palette->warn);
 
-    size_t lit_segments = 0U;
-    if (air.pressure_valid) {
-        lit_segments = ((uint32_t)air.psi[AIR_LINK_TANK] * TANK_SEGMENT_COUNT +
-                        TANK_FULL_PSI / 2U) / TANK_FULL_PSI;
-        if (lit_segments > TANK_SEGMENT_COUNT) lit_segments = TANK_SEGMENT_COUNT;
+    for (size_t index = 0; index < CORNER_COUNT; ++index) {
+        const uint16_t psi = air.psi[index];
+        if (valid) snprintf(text, sizeof(text), "%u", (unsigned)psi);
+        else snprintf(text, sizeof(text), "--");
+        center_ui_label_set_text(corner_values[index], text);
+        const uint32_t clamped = psi > CORNER_FULL_PSI ? CORNER_FULL_PSI : psi;
+        lv_obj_set_width(corner_fills[index],
+                         valid ? (int32_t)(clamped * BAR_WIDTH /
+                                           CORNER_FULL_PSI)
+                               : 0);
     }
-    if (redraw_all || shown.lit_segments != lit_segments) {
-        /* The leading lit segment is drawn in the accent colour. */
-        for (size_t index = 0; index < TANK_SEGMENT_COUNT; ++index) {
-            lv_obj_set_hidden(tank_segments[index], index >= lit_segments);
-            lv_obj_set_style_arc_color(
-                tank_segments[index],
-                lv_color_hex(index + 1U == lit_segments ? accent_rgb
-                                                        : text_rgb),
-                LV_PART_MAIN);
-        }
-        shown.lit_segments = lit_segments;
+    if (valid) {
+        snprintf(text, sizeof(text), "%u", (unsigned)air.psi[AIR_LINK_TANK]);
+    } else {
+        snprintf(text, sizeof(text), "--");
     }
-
-    if (redraw_all || shown.connected != air.connected) {
-        lv_label_set_text(link_label,
-                          air.connected ? "AIR LINK" : "AIR OFFLINE");
-        lv_obj_set_style_text_color(
-            link_label, lv_color_hex(air.connected ? 0xE85B32 : 0xFF4D3D),
-            LV_PART_MAIN);
-        if (air.connected) {
-            lv_obj_remove_state(compressor_button, LV_STATE_DISABLED);
-        } else {
-            lv_obj_add_state(compressor_button, LV_STATE_DISABLED);
-        }
-        shown.connected = air.connected;
-    }
-
-    const size_t compressor_image =
-        !air.compressor_valid ? 0U : (air.compressor_on ? 2U : 1U);
-    if (redraw_all || shown.compressor_image != compressor_image) {
-        lv_image_set_src(compressor_objects[theme],
-                         &compressor_images[theme][compressor_image]);
-        shown.compressor_image = compressor_image;
-    }
-    shown.theme = theme;
-    shown.valid = true;
+    center_ui_label_set_text(tank_value, text);
+    lv_arc_set_value(tank_arc, valid ? air.psi[AIR_LINK_TANK] : 0);
 }

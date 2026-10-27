@@ -19,8 +19,8 @@ extern "C" {
 #define CLUSTER_AIR_RIDE_COMMAND_PAYLOAD_SIZE 6U
 #define CLUSTER_VEHICLE_FAST_PAYLOAD_VERSION 3U
 #define CLUSTER_VEHICLE_FAST_PAYLOAD_SIZE 42U
-#define CLUSTER_LEFT_SETTINGS_PAYLOAD_VERSION 4U
-#define CLUSTER_LEFT_SETTINGS_PAYLOAD_SIZE 57U
+#define CLUSTER_LEFT_SETTINGS_PAYLOAD_VERSION 5U
+#define CLUSTER_LEFT_SETTINGS_PAYLOAD_SIZE 58U
 #define CLUSTER_DATA_SLOT_COUNT 3U
 #define CLUSTER_GAUGE_SLOT_COUNT 6U
 #define CLUSTER_KNOB_COMMAND_PAYLOAD_VERSION 1U
@@ -104,6 +104,7 @@ typedef enum {
     CLUSTER_VIEW_GAUGES = 6,
     CLUSTER_VIEW_PEAKS = 7,
     CLUSTER_VIEW_TIMER = 8,
+    CLUSTER_VIEW_PRESSURE = 9, /* side displays: always-on air pressures */
     CLUSTER_VIEW_COUNT,
 } cluster_display_view_t;
 
@@ -231,7 +232,16 @@ typedef struct {
     uint8_t right_value_channels[CLUSTER_DATA_SLOT_COUNT];
     uint8_t left_gauge_channels[CLUSTER_GAUGE_SLOT_COUNT];
     uint8_t right_gauge_channels[CLUSTER_GAUGE_SLOT_COUNT];
+    uint8_t pressure_style; /* cluster_pressure_style_t */
 } cluster_left_settings_t;
+
+/* Layouts for the side displays' Pressure page. */
+typedef enum {
+    CLUSTER_PRESSURE_STYLE_QUAD = 0, /* corner arcs around the tank */
+    CLUSTER_PRESSURE_STYLE_CAR = 1,  /* top-down car */
+    CLUSTER_PRESSURE_STYLE_AXLE = 2, /* front and rear balance rows */
+    CLUSTER_PRESSURE_STYLE_COUNT,
+} cluster_pressure_style_t;
 
 /* Target dial positions, P4 to the climate gateway display. */
 typedef struct {

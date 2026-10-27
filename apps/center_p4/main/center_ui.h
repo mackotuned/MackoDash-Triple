@@ -1,12 +1,27 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include "lvgl.h"
 
 /* Small LVGL helpers shared by the center dial and its overlays. All need
  * the LVGL lock. */
+
+/* Colours for the Air Ride and Climate views, per theme. */
+typedef struct {
+    uint32_t background;
+    uint32_t track;  /* unlit arcs and bars */
+    uint32_t line;   /* outlines */
+    uint32_t text;
+    uint32_t dim;
+    uint32_t accent; /* classic red, graphite ice blue */
+    uint32_t warn;
+    uint32_t fill;   /* lit gauges: classic white, graphite accent */
+} center_palette_t;
+
+const center_palette_t *center_palette(size_t theme);
 
 lv_obj_t *center_ui_label_create(lv_obj_t *parent, const char *text,
                                  const lv_font_t *font, uint32_t color);

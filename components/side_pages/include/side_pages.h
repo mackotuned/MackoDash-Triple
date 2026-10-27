@@ -10,9 +10,11 @@
 extern "C" {
 #endif
 
-/* The seven pages every side display offers. Swiping left or right cycles
- * DATA -> GAUGES -> PEAKS -> TIMER -> SPEEDOMETER -> AIR RIDE -> CLIMATE;
- * the knob can select any of them. */
+/* The pages every side display offers. Swiping left or right cycles
+ * DATA -> GAUGES -> PEAKS -> TIMER -> SPEEDOMETER -> PRESSURE -> AIR RIDE ->
+ * CLIMATE. PRESSURE is the always-on pressure view; AIR RIDE and CLIMATE are
+ * touch controllers, and while either is shown the center opens the matching
+ * full view. */
 
 enum {
     SIDE_AIR_FRONT_LEFT,
@@ -37,12 +39,31 @@ typedef struct {
     void (*get_state)(side_air_state_t *state);
     /* Called every 150 ms while a button is held, then once with RELEASE. */
     void (*command)(cluster_air_ride_command_code_t code);
+    void (*set_compressor)(bool on);
 } side_air_backend_t;
+
+typedef struct {
+    bool online; /* climate node reachable */
+    uint8_t fan;  /* target positions: 0-CLUSTER_CLIMATE_FAN_MAX */
+    uint8_t temp; /* 0-CLUSTER_CLIMATE_TEMP_MAX */
+    uint8_t mode; /* 0-CLUSTER_CLIMATE_MODE_MAX */
+} side_climate_state_t;
+
+/* Climate goes through the P4, which owns the dial targets. */
+typedef struct {
+    void (*get_state)(side_climate_state_t *state);
+    /* code is CLUSTER_KNOB_HVAC_FAN_SET, _BLEND_SET or _MODE_SET. */
+    void (*set)(cluster_knob_command_code_t code, uint8_t value);
+} side_climate_backend_t;
 
 typedef struct {
     cluster_display_target_t display; /* LEFT or RIGHT: picks brightness */
     cluster_display_view_t first_view;
     const side_air_backend_t *air;
+    const side_climate_backend_t *climate;
+    /* Reports page changes (swipes included) so the P4 can follow. Runs with
+     * the LVGL lock held; must not block. */
+    void (*view_changed)(cluster_display_view_t view);
 } side_pages_config_t;
 
 /* side_display builder; context is a side_pages_config_t that must outlive
@@ -51,6 +72,8 @@ void side_pages_create(lv_obj_t *screen, void *context);
 
 /* These take the LVGL lock themselves and are safe from any task. */
 void side_pages_show_view(cluster_display_view_t view);
+/* The page on screen, as a view; lock-free. */
+cluster_display_view_t side_pages_current_view(void);
 void side_pages_set_center_online(bool online);
 void side_pages_apply_settings(const cluster_left_settings_t *settings);
 void side_pages_update_vehicle(const cluster_vehicle_fast_t *vehicle);

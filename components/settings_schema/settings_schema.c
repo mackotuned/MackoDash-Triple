@@ -220,6 +220,10 @@ bool cluster_settings_validate(cluster_settings_t *settings)
         unchanged = false;
     }
     cluster_screen_layout_settings_t *layout = &settings->screen_layout;
+    if (layout->pressure_style >= CLUSTER_SETTINGS_PRESSURE_STYLE_COUNT) {
+        layout->pressure_style = 0U;
+        unchanged = false;
+    }
     unchanged &= validate_channels(layout->left_value_channels,
                                    left_value_defaults,
                                    CLUSTER_LEFT_VALUE_SLOT_COUNT);

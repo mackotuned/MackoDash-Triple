@@ -11,7 +11,7 @@ void center_display_start(void);
 void center_display_settings_changed(const cluster_settings_t *settings,
                                      void *context);
 
-/* Selects what the center screen shows: the tach, or the Air Ride or log
- * overlay on top of it. Safe from any task. */
+/* Selects what the center screen shows: the tach, or the Air Ride, Climate
+ * or log view on top of it. Safe from any task. */
 void center_display_show_view(cluster_display_view_t view);
 void center_display_close_logs(void);

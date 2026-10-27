@@ -1,104 +1,65 @@
 #include <stdatomic.h>
-#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
-#include "dash_fonts.h"
-#include "esp_err.h"
-#include "settings_schema.h"
-#include "side_image.h"
 #include "side_pages_internal.h"
 
-SIDE_BLOB_DECLARE(air_480_rgb565); SIDE_BLOB_DECLARE(graphite_air_480_rgb565);
-SIDE_BLOB_DECLARE(control_480_bg); SIDE_BLOB_DECLARE(graphite_control_480_bg);
-SIDE_BLOB_DECLARE(sel_all); SIDE_BLOB_DECLARE(graphite_sel_all);
-SIDE_BLOB_DECLARE(sel_front); SIDE_BLOB_DECLARE(graphite_sel_front);
-SIDE_BLOB_DECLARE(sel_rear); SIDE_BLOB_DECLARE(graphite_sel_rear);
-SIDE_BLOB_DECLARE(sel_fl); SIDE_BLOB_DECLARE(graphite_sel_fl);
-SIDE_BLOB_DECLARE(sel_fr); SIDE_BLOB_DECLARE(graphite_sel_fr);
-SIDE_BLOB_DECLARE(sel_rl); SIDE_BLOB_DECLARE(graphite_sel_rl);
-SIDE_BLOB_DECLARE(sel_rr); SIDE_BLOB_DECLARE(graphite_sel_rr);
-SIDE_BLOB_DECLARE(pressed_prev); SIDE_BLOB_DECLARE(graphite_pressed_prev);
-SIDE_BLOB_DECLARE(pressed_next); SIDE_BLOB_DECLARE(graphite_pressed_next);
-SIDE_BLOB_DECLARE(pressed_up); SIDE_BLOB_DECLARE(graphite_pressed_up);
-SIDE_BLOB_DECLARE(pressed_down); SIDE_BLOB_DECLARE(graphite_pressed_down);
-SIDE_BLOB_DECLARE(pressed_airout); SIDE_BLOB_DECLARE(graphite_pressed_airout);
-SIDE_BLOB_DECLARE(pressed_exit); SIDE_BLOB_DECLARE(graphite_pressed_exit);
-
-/* Size and both theme variants of each overlay bitmap. */
-typedef struct {
-    uint16_t width;
-    uint16_t height;
-    side_blob_t classic;
-    side_blob_t graphite;
-} themed_image_t;
-#define THEMED_IMAGE(name, width, height) \
-    {(width), (height), SIDE_BLOB(name), SIDE_BLOB(graphite_##name)}
-
-#define CORNER_COUNT 4U
-#define PRESSED_IMAGE_COUNT 6U
 #define COMMAND_REPEAT_MS 150U
+/* Raise/lower start only after a short steady hold, so a swipe across the
+ * page never moves the car. */
+#define MOVE_HOLD_MS 200U
+#define MOVE_SLOP_PX 16
 #define AIR_OUT_HOLD_MS 2000U
-#define COLOR_OFFLINE 0xFF4D3DU
-/* A touch that travels further than this is a swipe, not a tap. */
-#define TAP_SLOP_PX 16
 
-/* Indices into the pressed-button highlight images. */
-enum {
-    PRESSED_PREV,
-    PRESSED_NEXT,
-    PRESSED_UP,
-    PRESSED_DOWN,
-    PRESSED_AIR_OUT,
-    PRESSED_EXIT,
+/* Target buttons in cluster_air_target_t order. */
+static const struct {
+    const char *text;
+    int16_t x, y, width, height, radius;
+} target_layout[CLUSTER_AIR_TARGET_COUNT] = {
+    [CLUSTER_AIR_TARGET_ALL] = {"ALL", 70, 86, 108, 54, 27},
+    [CLUSTER_AIR_TARGET_FRONT] = {"FRONT", 186, 86, 108, 54, 27},
+    [CLUSTER_AIR_TARGET_REAR] = {"REAR", 302, 86, 108, 54, 27},
+    [CLUSTER_AIR_TARGET_FRONT_LEFT] = {"FL", 116, 154, 119, 50, 14},
+    [CLUSTER_AIR_TARGET_FRONT_RIGHT] = {"FR", 245, 154, 119, 50, 14},
+    [CLUSTER_AIR_TARGET_REAR_LEFT] = {"RL", 116, 214, 119, 50, 14},
+    [CLUSTER_AIR_TARGET_REAR_RIGHT] = {"RR", 245, 214, 119, 50, 14},
 };
-
-static const themed_image_t selector_sources[CLUSTER_AIR_TARGET_COUNT] = {
-    THEMED_IMAGE(sel_all, 232, 152), THEMED_IMAGE(sel_front, 232, 152),
-    THEMED_IMAGE(sel_rear, 232, 152), THEMED_IMAGE(sel_fl, 232, 152),
-    THEMED_IMAGE(sel_fr, 232, 152), THEMED_IMAGE(sel_rl, 232, 152),
-    THEMED_IMAGE(sel_rr, 232, 152),
-};
-static const themed_image_t pressed_sources[PRESSED_IMAGE_COUNT] = {
-    THEMED_IMAGE(pressed_prev, 68, 68), THEMED_IMAGE(pressed_next, 68, 68),
-    THEMED_IMAGE(pressed_up, 230, 72), THEMED_IMAGE(pressed_down, 230, 72),
-    THEMED_IMAGE(pressed_airout, 134, 60),
-    THEMED_IMAGE(pressed_exit, 134, 60),
-};
-
-static side_image_t air_face_image;
-static side_image_t control_background_image;
-static side_image_t selector_images[CLUSTER_AIR_TARGET_COUNT];
-static side_image_t pressed_images[PRESSED_IMAGE_COUNT];
 
 static const side_air_backend_t *backend;
+static const side_palette_t *palette;
 static lv_obj_t *air_screen;
-static lv_obj_t *air_background;
-static lv_obj_t *pressure_labels[SIDE_AIR_PRESSURE_COUNT];
-static lv_obj_t *corner_arcs[CORNER_COUNT];
-static lv_obj_t *p4_status_label;
-static lv_obj_t *air_status_label;
-static lv_obj_t *compressor_label;
-static lv_obj_t *offline_border;
-static lv_obj_t *command_overlay;
-static lv_obj_t *control_background;
-static lv_obj_t *selector_image;
-static lv_obj_t *pressed_image_objects[PRESSED_IMAGE_COUNT];
-static lv_timer_t *command_repeat_timer;
-static lv_timer_t *air_out_hold_timer;
-static size_t shown_target;
+static lv_obj_t *title_label;
+static lv_obj_t *status_label;
+static lv_obj_t *target_buttons[CLUSTER_AIR_TARGET_COUNT];
+static lv_obj_t *lower_button;
+static lv_obj_t *raise_button;
+static lv_obj_t *compressor_button;
+static lv_obj_t *air_out_button;
+static lv_timer_t *repeat_timer;
+static lv_timer_t *move_hold_timer;
+static lv_timer_t *air_out_timer;
+
 static cluster_air_ride_command_code_t active_command = CLUSTER_AIR_RIDE_RELEASE;
 static bool command_active;
+static bool move_pending_raise;
+static lv_point_t move_pressed_at;
 static bool air_out_holding;
+static bool compressor_on;
+static bool compressor_valid;
+
+/* What is drawn, so the 100 ms refresh only restyles on change. */
+static size_t shown_target = SIZE_MAX;
+static int shown_armed = -1;
 
 static atomic_bool adjustment_open = ATOMIC_VAR_INIT(false);
-static atomic_uint_fast8_t adjustment_target = ATOMIC_VAR_INIT(4U);
+static atomic_uint_fast8_t adjustment_target =
+    ATOMIC_VAR_INIT(CLUSTER_AIR_TARGET_ALL);
 
 static size_t current_target(void)
 {
     const size_t target = (size_t)atomic_load_explicit(&adjustment_target,
                                                        memory_order_acquire);
-    return target < CLUSTER_AIR_TARGET_COUNT ? target
-                                             : CLUSTER_AIR_TARGET_COUNT - 1U;
+    return target < CLUSTER_AIR_TARGET_COUNT ? target : CLUSTER_AIR_TARGET_ALL;
 }
 
 bool side_pages_air_controls_armed(void)
@@ -112,33 +73,23 @@ bool side_pages_air_controls_armed(void)
 void side_pages_get_air_adjustment(bool *open, uint8_t *target)
 {
     *open = atomic_load_explicit(&adjustment_open, memory_order_acquire);
-    *target = (uint8_t)atomic_load_explicit(&adjustment_target,
-                                            memory_order_acquire);
+    *target = (uint8_t)current_target();
 }
 
 void side_pages_remote_air_adjustment(bool active, uint8_t target)
 {
-    if (active) {
+    /* The knob's live adjustments retarget the controller's selection. */
+    if (active && target < CLUSTER_AIR_TARGET_COUNT) {
         atomic_store_explicit(&adjustment_target, target, memory_order_release);
     }
-    atomic_store_explicit(&adjustment_open, active, memory_order_release);
 }
 
-static void status_label_set(lv_obj_t *label, bool ok, const char *ok_text,
-                             const char *bad_text, uint32_t ok_rgb)
-{
-    const char *text = ok ? ok_text : bad_text;
-    if (strcmp(lv_label_get_text(label), text) == 0) return;
-    lv_label_set_text(label, text);
-    lv_obj_set_style_text_color(label, lv_color_hex(ok ? ok_rgb : COLOR_OFFLINE),
-                                LV_PART_MAIN);
-}
-
-/* ---- Adjustment overlay ------------------------------------------------ */
+/* ---- Commands ------------------------------------------------------------ */
 
 static void stop_command(void)
 {
-    lv_timer_pause(command_repeat_timer);
+    lv_timer_pause(repeat_timer);
+    lv_timer_pause(move_hold_timer);
     if (command_active) {
         command_active = false;
         backend->command(CLUSTER_AIR_RIDE_RELEASE);
@@ -150,8 +101,8 @@ static void start_command(cluster_air_ride_command_code_t command)
     active_command = command;
     command_active = true;
     backend->command(active_command);
-    lv_timer_resume(command_repeat_timer);
-    lv_timer_reset(command_repeat_timer);
+    lv_timer_resume(repeat_timer);
+    lv_timer_reset(repeat_timer);
 }
 
 static void command_repeat(lv_timer_t *timer)
@@ -164,67 +115,93 @@ static void command_repeat(lv_timer_t *timer)
     backend->command(active_command);
 }
 
-static void select_target(size_t target)
+/* ---- Look ---------------------------------------------------------------- */
+
+static void restyle(bool armed)
 {
-    if (target >= CLUSTER_AIR_TARGET_COUNT) return;
+    const size_t selected = current_target();
+    for (size_t index = 0; index < CLUSTER_AIR_TARGET_COUNT; ++index) {
+        const bool on = index == selected;
+        side_button_style(target_buttons[index],
+                          on ? palette->accent : palette->panel,
+                          on ? palette->accent : palette->border,
+                          on ? palette->on_accent : palette->text);
+    }
+    side_button_style(lower_button, palette->panel, palette->border,
+                      palette->text);
+    side_button_style(raise_button, palette->panel, palette->accent,
+                      palette->accent);
+    side_button_style(compressor_button, palette->background,
+                      compressor_on ? palette->accent : palette->border,
+                      compressor_on ? palette->accent : palette->dim);
+    side_button_style(air_out_button, palette->background, palette->warn,
+                      palette->warn);
+    /* Disarmed controls stay visible but dimmed. */
+    const lv_opa_t opa = armed ? LV_OPA_COVER : LV_OPA_40;
+    lv_obj_set_style_opa(lower_button, opa, LV_PART_MAIN);
+    lv_obj_set_style_opa(raise_button, opa, LV_PART_MAIN);
+    lv_obj_set_style_opa(compressor_button, opa, LV_PART_MAIN);
+    lv_obj_set_style_opa(air_out_button, opa, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(air_screen, lv_color_hex(palette->background),
+                              LV_PART_MAIN);
+    lv_obj_set_style_text_color(title_label, lv_color_hex(palette->dim),
+                                LV_PART_MAIN);
+    lv_obj_set_style_text_color(status_label, lv_color_hex(palette->warn),
+                                LV_PART_MAIN);
+    shown_target = selected;
+    shown_armed = armed;
+}
+
+/* ---- Touch --------------------------------------------------------------- */
+
+static void target_event(lv_event_t *event)
+{
+    if (!side_touch_was_tap(event)) return;
+    const size_t target = (size_t)(uintptr_t)lv_event_get_user_data(event);
     stop_command();
-    shown_target = target;
-    lv_image_set_src(selector_image, &selector_images[target].dsc);
     atomic_store_explicit(&adjustment_target, (uint8_t)target,
                           memory_order_release);
+    restyle(side_pages_air_controls_armed());
 }
 
-static void step_target(bool next)
+static void move_hold_complete(lv_timer_t *timer)
 {
-    const size_t count = CLUSTER_AIR_TARGET_COUNT;
-    const size_t target = current_target();
-    select_target(next ? (target + 1U) % count : (target + count - 1U) % count);
+    (void)timer;
+    lv_timer_pause(move_hold_timer);
+    lv_indev_t *indev = lv_indev_active();
+    lv_point_t now;
+    if (!indev) indev = lv_indev_get_next(NULL);
+    if (!indev || lv_indev_get_state(indev) != LV_INDEV_STATE_PRESSED ||
+        lv_indev_get_gesture_dir(indev) != LV_DIR_NONE ||
+        !side_pages_air_controls_armed()) {
+        return;
+    }
+    lv_indev_get_point(indev, &now);
+    if (abs(now.x - move_pressed_at.x) > MOVE_SLOP_PX ||
+        abs(now.y - move_pressed_at.y) > MOVE_SLOP_PX) {
+        return;
+    }
+    start_command(cluster_air_target_command((uint8_t)current_target(),
+                                             move_pending_raise));
 }
 
-static void set_pressed(size_t index, bool pressed)
-{
-    lv_obj_set_hidden(pressed_image_objects[index], !pressed);
-}
-
-static bool released(lv_event_code_t code)
-{
-    return code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST;
-}
-
-static void movement_event(lv_event_t *event)
+static void move_event(lv_event_t *event)
 {
     const lv_event_code_t code = lv_event_get_code(event);
-    const bool up = (bool)(uintptr_t)lv_event_get_user_data(event);
-    const size_t image = up ? PRESSED_UP : PRESSED_DOWN;
     if (code == LV_EVENT_PRESSED) {
-        if (!side_pages_air_controls_armed()) return;
-        set_pressed(image, true);
-        start_command(cluster_air_target_command((uint8_t)current_target(), up));
-    } else if (released(code)) {
-        set_pressed(image, false);
+        lv_indev_get_point(lv_indev_active(), &move_pressed_at);
+        move_pending_raise = (bool)(uintptr_t)lv_event_get_user_data(event);
+        lv_timer_reset(move_hold_timer);
+        lv_timer_resume(move_hold_timer);
+    } else if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) {
         stop_command();
     }
 }
 
-static void target_step_event(lv_event_t *event)
-{
-    const lv_event_code_t code = lv_event_get_code(event);
-    const bool next = (bool)(uintptr_t)lv_event_get_user_data(event);
-    const size_t image = next ? PRESSED_NEXT : PRESSED_PREV;
-    if (code == LV_EVENT_PRESSED) {
-        set_pressed(image, true);
-    } else if (released(code)) {
-        set_pressed(image, false);
-    } else if (code == LV_EVENT_CLICKED) {
-        step_target(next);
-    }
-}
-
-/* Air out must be held for two seconds before it starts lowering. */
-static void air_out_hold_complete(lv_timer_t *timer)
+static void air_out_complete(lv_timer_t *timer)
 {
     (void)timer;
-    lv_timer_pause(air_out_hold_timer);
+    lv_timer_pause(air_out_timer);
     if (!air_out_holding || !side_pages_air_controls_armed()) return;
     start_command(cluster_air_target_command((uint8_t)current_target(), false));
 }
@@ -232,155 +209,24 @@ static void air_out_hold_complete(lv_timer_t *timer)
 static void air_out_event(lv_event_t *event)
 {
     const lv_event_code_t code = lv_event_get_code(event);
-    if (code == LV_EVENT_PRESSED && side_pages_air_controls_armed()) {
+    if (code == LV_EVENT_PRESSED) {
         air_out_holding = true;
-        set_pressed(PRESSED_AIR_OUT, true);
-        lv_timer_resume(air_out_hold_timer);
-        lv_timer_reset(air_out_hold_timer);
-    } else if (released(code)) {
+        lv_timer_reset(air_out_timer);
+        lv_timer_resume(air_out_timer);
+    } else if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) {
         air_out_holding = false;
-        lv_timer_pause(air_out_hold_timer);
-        set_pressed(PRESSED_AIR_OUT, false);
+        lv_timer_pause(air_out_timer);
         stop_command();
     }
 }
 
-static void close_overlay_event(lv_event_t *event)
+static void compressor_event(lv_event_t *event)
 {
-    if (lv_event_get_code(event) != LV_EVENT_CLICKED) return;
-    air_page_leave();
-}
-
-static void command_swipe_event(lv_event_t *event)
-{
-    const lv_event_code_t code = lv_event_get_code(event);
-    if ((code != LV_EVENT_GESTURE_LEFT && code != LV_EVENT_GESTURE_RIGHT) ||
-        air_out_holding) {
+    if (!side_touch_was_tap(event) || !compressor_valid ||
+        !side_pages_air_controls_armed() || !backend->set_compressor) {
         return;
     }
-    step_target(code == LV_EVENT_GESTURE_LEFT);
-}
-
-/* Opening the overlay also opens Air Ride on the center screen, so only a
- * deliberate tap counts: no swipe, little movement, and this page fully on
- * screen (a swipe that started here must not reopen it on release). */
-static void open_overlay_event(lv_event_t *event)
-{
-    static lv_point_t pressed_at;
-    lv_indev_t *indev = lv_indev_active();
-    const lv_event_code_t code = lv_event_get_code(event);
-    if (!indev) return;
-    if (code == LV_EVENT_PRESSED) {
-        lv_indev_get_point(indev, &pressed_at);
-        return;
-    }
-    if (code != LV_EVENT_CLICKED) return;
-    lv_point_t released_at;
-    lv_indev_get_point(indev, &released_at);
-    if (lv_screen_active() != air_screen ||
-        lv_indev_get_gesture_dir(indev) != LV_DIR_NONE ||
-        LV_ABS(released_at.x - pressed_at.x) > TAP_SLOP_PX ||
-        LV_ABS(released_at.y - pressed_at.y) > TAP_SLOP_PX) {
-        return;
-    }
-    select_target((size_t)(uintptr_t)lv_event_get_user_data(event));
-    atomic_store_explicit(&adjustment_open, true, memory_order_release);
-    lv_obj_set_hidden(command_overlay, false);
-}
-
-static lv_obj_t *touch_zone_create(lv_obj_t *parent, int32_t x, int32_t y,
-                                   int32_t width, int32_t height,
-                                   lv_event_cb_t callback,
-                                   lv_event_code_t filter, void *user_data)
-{
-    lv_obj_t *zone = lv_obj_create(parent);
-    lv_obj_set_pos(zone, x, y);
-    lv_obj_set_size(zone, width, height);
-    lv_obj_set_style_bg_opa(zone, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(zone, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(zone, 0, LV_PART_MAIN);
-    lv_obj_set_scrollable(zone, false);
-    lv_obj_add_event_cb(zone, callback, filter, user_data);
-    return zone;
-}
-
-static void command_overlay_create(lv_obj_t *screen)
-{
-    static const int16_t pressed_xy[PRESSED_IMAGE_COUNT][2] = {
-        {44, 82}, {368, 82}, {125, 203}, {125, 279}, {105, 359}, {241, 359},
-    };
-
-    command_overlay = lv_obj_create(screen);
-    lv_obj_set_size(command_overlay, 480, 480);
-    lv_obj_center(command_overlay);
-    lv_obj_set_style_radius(command_overlay, 0, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(command_overlay, lv_color_hex(0x090A0B),
-                              LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(command_overlay, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_border_width(command_overlay, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(command_overlay, 0, LV_PART_MAIN);
-    lv_obj_set_scrollable(command_overlay, false);
-    /* Swipes on the overlay change the target instead of the page. */
-    lv_obj_set_gesture_bubble(command_overlay, false);
-    lv_obj_add_event_cb(command_overlay, command_swipe_event,
-                        LV_EVENT_GESTURE_LEFT, NULL);
-    lv_obj_add_event_cb(command_overlay, command_swipe_event,
-                        LV_EVENT_GESTURE_RIGHT, NULL);
-
-    ESP_ERROR_CHECK(side_image_init(&control_background_image, 480, 480,
-                                    SIDE_BLOB(control_480_bg),
-                                    SIDE_BLOB(graphite_control_480_bg)));
-    for (size_t index = 0; index < CLUSTER_AIR_TARGET_COUNT; ++index) {
-        const themed_image_t *source = &selector_sources[index];
-        ESP_ERROR_CHECK(side_image_init(&selector_images[index], source->width,
-                                        source->height, source->classic,
-                                        source->graphite));
-    }
-    for (size_t index = 0; index < PRESSED_IMAGE_COUNT; ++index) {
-        const themed_image_t *source = &pressed_sources[index];
-        ESP_ERROR_CHECK(side_image_init(&pressed_images[index], source->width,
-                                        source->height, source->classic,
-                                        source->graphite));
-    }
-
-    control_background = lv_image_create(command_overlay);
-    lv_image_set_src(control_background, &control_background_image.dsc);
-    lv_obj_set_pos(control_background, 0, 0);
-    lv_obj_set_clickable(control_background, false);
-    selector_image = lv_image_create(command_overlay);
-    lv_image_set_src(selector_image, &selector_images[0].dsc);
-    lv_obj_set_pos(selector_image, 124, 44);
-    lv_obj_set_clickable(selector_image, false);
-
-    for (size_t index = 0; index < PRESSED_IMAGE_COUNT; ++index) {
-        lv_obj_t *image = lv_image_create(command_overlay);
-        pressed_image_objects[index] = image;
-        lv_image_set_src(image, &pressed_images[index].dsc);
-        lv_obj_set_pos(image, pressed_xy[index][0], pressed_xy[index][1]);
-        lv_obj_set_clickable(image, false);
-        lv_obj_set_hidden(image, true);
-    }
-    touch_zone_create(command_overlay, 44, 82, 68, 68, target_step_event,
-                      LV_EVENT_ALL, (void *)(uintptr_t)false);
-    touch_zone_create(command_overlay, 368, 82, 68, 68, target_step_event,
-                      LV_EVENT_ALL, (void *)(uintptr_t)true);
-    touch_zone_create(command_overlay, 125, 203, 230, 72, movement_event,
-                      LV_EVENT_ALL, (void *)(uintptr_t)true);
-    touch_zone_create(command_overlay, 125, 279, 230, 72, movement_event,
-                      LV_EVENT_ALL, (void *)(uintptr_t)false);
-    touch_zone_create(command_overlay, 105, 359, 134, 60, air_out_event,
-                      LV_EVENT_ALL, NULL);
-    touch_zone_create(command_overlay, 241, 359, 134, 60, close_overlay_event,
-                      LV_EVENT_ALL, NULL);
-    lv_obj_set_hidden(command_overlay, true);
-
-    command_repeat_timer = lv_timer_create(command_repeat, COMMAND_REPEAT_MS,
-                                           NULL);
-    lv_timer_pause(command_repeat_timer);
-    air_out_hold_timer = lv_timer_create(air_out_hold_complete,
-                                         AIR_OUT_HOLD_MS, NULL);
-    lv_timer_set_repeat_count(air_out_hold_timer, 1);
-    lv_timer_pause(air_out_hold_timer);
+    backend->set_compressor(!compressor_on);
 }
 
 /* ---- Page ---------------------------------------------------------------- */
@@ -392,161 +238,99 @@ static void air_page_update(lv_timer_t *timer)
 
     side_air_state_t state;
     backend->get_state(&state);
-    char text[8];
-    for (size_t index = 0; index < SIDE_AIR_PRESSURE_COUNT; ++index) {
-        if (state.pressure_valid) {
-            snprintf(text, sizeof(text), "%u", (unsigned)state.psi[index]);
-        } else {
-            snprintf(text, sizeof(text), "--");
-        }
-        side_pages_label_set_text(pressure_labels[index], text);
-    }
-    for (size_t index = 0; index < CORNER_COUNT; ++index) {
-        lv_arc_set_value(corner_arcs[index],
-                         state.pressure_valid ? state.psi[index] : 0U);
-    }
-
     const bool online = side_pages_center_online();
-    const bool overlay_open = atomic_load_explicit(&adjustment_open,
-                                                   memory_order_acquire);
-    /* A remote command can retarget the open overlay; only the selector
-     * image follows, so a held local command keeps running. */
-    if (overlay_open && current_target() != shown_target) {
-        shown_target = current_target();
-        lv_image_set_src(selector_image,
-                         &selector_images[shown_target].dsc);
+    const bool armed = online && state.connected;
+    if (command_active && !armed) stop_command();
+
+    const char *status = !online ? "P4 OFFLINE"
+                         : !state.connected ? "AIR OFFLINE" : "";
+    side_pages_label_set_text(status_label, status);
+
+    const bool comp_valid = state.connected && state.compressor_valid;
+    const bool comp_on = comp_valid && state.compressor_on;
+    const bool comp_changed = comp_valid != compressor_valid ||
+                              comp_on != compressor_on;
+    compressor_valid = comp_valid;
+    compressor_on = comp_on;
+    side_pages_label_set_text(side_button_label(compressor_button),
+                              !comp_valid ? "COMP --"
+                              : comp_on   ? "COMP ON" : "COMP OFF");
+    if (comp_changed || shown_target != current_target() ||
+        shown_armed != (int)armed) {
+        restyle(armed);
     }
-    lv_obj_set_hidden(command_overlay, !overlay_open);
-    status_label_set(p4_status_label, online, "P4 ONLINE", "P4 OFFLINE",
-                     0x8C969AU);
-    status_label_set(air_status_label, state.connected, "AIR LINK",
-                     "AIR OFFLINE", 0xE85B32U);
-    side_pages_label_set_text(compressor_label,
-                              state.compressor_valid
-                                  ? (state.compressor_on ? "COMP ON"
-                                                         : "COMP OFF")
-                                  : "COMP --");
-    lv_obj_set_hidden(offline_border, online);
-    if (command_active && (!online || !state.connected)) stop_command();
 }
 
 void air_page_create(lv_obj_t *screen, const side_air_backend_t *air_backend)
 {
-    static const uint16_t corner_angles[CORNER_COUNT][2] = {
-        {192, 256}, {284, 348}, {104, 168}, {12, 76},
-    };
-    static const lv_arc_mode_t corner_modes[CORNER_COUNT] = {
-        LV_ARC_MODE_NORMAL, LV_ARC_MODE_REVERSE,
-        LV_ARC_MODE_REVERSE, LV_ARC_MODE_NORMAL,
-    };
-    static const lv_area_t value_areas[SIDE_AIR_PRESSURE_COUNT] = {
-        {91, 120, 200, 171}, {279, 120, 388, 171},
-        {91, 308, 200, 359}, {279, 308, 388, 359},
-        {140, 198, 339, 273},
-    };
-    static const lv_area_t hit_areas[SIDE_AIR_PRESSURE_COUNT] = {
-        {55, 82, 224, 191}, {255, 82, 424, 191},
-        {55, 288, 224, 397}, {255, 288, 424, 397},
-        {150, 190, 329, 289},
-    };
-
     backend = air_backend;
     air_screen = screen;
-    lv_obj_set_style_bg_color(screen, lv_color_black(), LV_PART_MAIN);
+    palette = side_palette(false);
     lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, LV_PART_MAIN);
-    ESP_ERROR_CHECK(side_image_init(&air_face_image, 480, 480,
-                                    SIDE_BLOB(air_480_rgb565),
-                                    SIDE_BLOB(graphite_air_480_rgb565)));
-    air_background = lv_image_create(screen);
-    lv_image_set_src(air_background, &air_face_image.dsc);
-    lv_obj_center(air_background);
-    lv_obj_set_clickable(air_background, false);
 
-    for (size_t index = 0; index < CORNER_COUNT; ++index) {
-        lv_obj_t *arc = lv_arc_create(screen);
-        corner_arcs[index] = arc;
-        lv_obj_set_size(arc, 444, 444);
-        lv_obj_center(arc);
-        lv_arc_set_bg_angles(arc, corner_angles[index][0],
-                             corner_angles[index][1]);
-        lv_arc_set_range(arc, 0, 150);
-        lv_arc_set_mode(arc, corner_modes[index]);
-        lv_arc_set_value(arc, 0);
-        lv_obj_remove_style(arc, NULL, LV_PART_KNOB);
-        lv_obj_set_clickable(arc, false);
-        lv_obj_set_style_arc_opa(arc, LV_OPA_TRANSP, LV_PART_MAIN);
-        lv_obj_set_style_arc_width(arc, 12, LV_PART_INDICATOR);
-        lv_obj_set_style_arc_color(arc, lv_color_hex(0x5EC8F2U),
-                                   LV_PART_INDICATOR);
-        lv_obj_set_style_arc_rounded(arc, true, LV_PART_INDICATOR);
-        lv_obj_set_hidden(arc, true);
+    title_label = side_pages_label_create(screen, "AIR RIDE",
+                                          &lv_font_montserrat_14, palette->dim);
+    lv_obj_align(title_label, LV_ALIGN_TOP_MID, 0, 52);
+    status_label = side_pages_label_create(screen, "", &lv_font_montserrat_14,
+                                           palette->warn);
+    lv_obj_align(status_label, LV_ALIGN_TOP_MID, 0, 28);
+
+    for (size_t index = 0; index < CLUSTER_AIR_TARGET_COUNT; ++index) {
+        lv_obj_t *button = side_button_create(
+            screen, target_layout[index].x, target_layout[index].y,
+            target_layout[index].width, target_layout[index].height,
+            target_layout[index].radius, target_layout[index].text,
+            &lv_font_montserrat_14);
+        target_buttons[index] = button;
+        lv_obj_add_event_cb(button, target_event, LV_EVENT_CLICKED,
+                            (void *)(uintptr_t)index);
     }
 
-    for (size_t index = 0; index < SIDE_AIR_PRESSURE_COUNT; ++index) {
-        const lv_area_t *area = &value_areas[index];
-        pressure_labels[index] = side_pages_label_create(
-            screen, "--",
-            index == SIDE_AIR_TANK ? &dash_micro_72 : &dash_micro_35,
-            0xF4F1EA);
-        lv_obj_set_pos(pressure_labels[index], area->x1, area->y1);
-        lv_obj_set_size(pressure_labels[index], lv_area_get_width(area),
-                        lv_area_get_height(area));
-    }
+    lower_button = side_button_create(screen, 66, 282, 168, 88, 22,
+                                      LV_SYMBOL_DOWN "  LOWER",
+                                      &lv_font_montserrat_24);
+    raise_button = side_button_create(screen, 246, 282, 168, 88, 22,
+                                      LV_SYMBOL_UP "  RAISE",
+                                      &lv_font_montserrat_24);
+    lv_obj_add_event_cb(lower_button, move_event, LV_EVENT_ALL,
+                        (void *)(uintptr_t)false);
+    lv_obj_add_event_cb(raise_button, move_event, LV_EVENT_ALL,
+                        (void *)(uintptr_t)true);
 
-    p4_status_label = side_pages_label_create(
-        screen, "P4 OFFLINE", &lv_font_montserrat_14, COLOR_OFFLINE);
-    lv_obj_align(p4_status_label, LV_ALIGN_TOP_MID, 0, 18);
-    air_status_label = side_pages_label_create(
-        screen, "AIR OFFLINE", &lv_font_montserrat_14, COLOR_OFFLINE);
-    lv_obj_align(air_status_label, LV_ALIGN_BOTTOM_MID, 0, -19);
-    compressor_label = side_pages_label_create(
-        screen, "COMP --", &lv_font_montserrat_14, 0x8C969A);
-    lv_obj_align(compressor_label, LV_ALIGN_CENTER, 0, 65);
+    compressor_button = side_button_create(screen, 112, 386, 123, 44, 22,
+                                           "COMP --", &lv_font_montserrat_14);
+    lv_obj_add_event_cb(compressor_button, compressor_event, LV_EVENT_CLICKED,
+                        NULL);
+    air_out_button = side_button_create(screen, 245, 386, 123, 44, 22,
+                                        "AIR OUT", &lv_font_montserrat_14);
+    lv_obj_add_event_cb(air_out_button, air_out_event, LV_EVENT_ALL, NULL);
 
-    for (size_t index = 0; index < SIDE_AIR_PRESSURE_COUNT; ++index) {
-        const lv_area_t *area = &hit_areas[index];
-        touch_zone_create(screen, area->x1, area->y1, lv_area_get_width(area),
-                          lv_area_get_height(area), open_overlay_event,
-                          LV_EVENT_ALL, (void *)(uintptr_t)index);
-    }
+    repeat_timer = lv_timer_create(command_repeat, COMMAND_REPEAT_MS, NULL);
+    lv_timer_pause(repeat_timer);
+    move_hold_timer = lv_timer_create(move_hold_complete, MOVE_HOLD_MS, NULL);
+    lv_timer_pause(move_hold_timer);
+    air_out_timer = lv_timer_create(air_out_complete, AIR_OUT_HOLD_MS, NULL);
+    lv_timer_pause(air_out_timer);
 
-    offline_border = lv_obj_create(screen);
-    lv_obj_set_size(offline_border, 472, 472);
-    lv_obj_center(offline_border);
-    lv_obj_set_style_radius(offline_border, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(offline_border, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(offline_border, 6, LV_PART_MAIN);
-    lv_obj_set_style_border_color(offline_border, lv_color_hex(COLOR_OFFLINE),
-                                  LV_PART_MAIN);
-    lv_obj_set_clickable(offline_border, false);
-
-    command_overlay_create(screen);
+    restyle(false);
     lv_timer_create(air_page_update, 100, NULL);
 }
 
 void air_page_set_graphite(bool graphite)
 {
-    side_image_select(&air_face_image, graphite);
-    side_image_select(&control_background_image, graphite);
-    for (size_t index = 0; index < CLUSTER_AIR_TARGET_COUNT; ++index) {
-        side_image_select(&selector_images[index], graphite);
-    }
-    for (size_t index = 0; index < PRESSED_IMAGE_COUNT; ++index) {
-        side_image_select(&pressed_images[index], graphite);
-        lv_obj_invalidate(pressed_image_objects[index]);
-    }
-    lv_obj_invalidate(air_background);
-    lv_obj_invalidate(control_background);
-    lv_obj_invalidate(selector_image);
-    for (size_t index = 0; index < CORNER_COUNT; ++index) {
-        lv_obj_set_hidden(corner_arcs[index], !graphite);
-    }
-    select_target(current_target());
+    palette = side_palette(graphite);
+    restyle(side_pages_air_controls_armed());
+}
+
+void air_page_enter(void)
+{
+    atomic_store_explicit(&adjustment_open, true, memory_order_release);
 }
 
 void air_page_leave(void)
 {
+    air_out_holding = false;
+    lv_timer_pause(air_out_timer);
     stop_command();
     atomic_store_explicit(&adjustment_open, false, memory_order_release);
-    lv_obj_set_hidden(command_overlay, true);
 }

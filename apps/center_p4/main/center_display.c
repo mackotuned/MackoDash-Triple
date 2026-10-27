@@ -6,6 +6,7 @@
 #include <stdio.h>
 
 #include "air_overlay.h"
+#include "climate_overlay.h"
 #include "bsp/display.h"
 #include "bsp/esp-bsp.h"
 #include "center_ui.h"
@@ -82,7 +83,8 @@ static atomic_bool startup_sweep_started = ATOMIC_VAR_INIT(false);
 static atomic_bool startup_sweep_finished = ATOMIC_VAR_INIT(false);
 static atomic_bool settings_pending = ATOMIC_VAR_INIT(false);
 static atomic_bool log_view_open = ATOMIC_VAR_INIT(false);
-static atomic_bool air_view_forced = ATOMIC_VAR_INIT(false);
+static atomic_bool air_view_open = ATOMIC_VAR_INIT(false);
+static atomic_bool climate_view_open = ATOMIC_VAR_INIT(false);
 
 static uint32_t uptime_ms(void)
 {
@@ -182,6 +184,7 @@ static void apply_settings_locked(void)
                                          index == theme);
     }
     air_overlay_set_theme(theme);
+    climate_overlay_set_theme(theme);
     lv_obj_set_hidden(rpm_needle, graphite);
     lv_obj_set_hidden(rpm_needle_hub, graphite);
     for (size_t index = 0; index < RPM_GLOW_LAYER_COUNT; ++index) {
@@ -276,7 +279,9 @@ static void status_update(lv_timer_t *timer)
     hondata_can_get_diagnostics(&diagnostics);
 
     air_overlay_update(
-        atomic_load_explicit(&air_view_forced, memory_order_acquire));
+        atomic_load_explicit(&air_view_open, memory_order_acquire));
+    climate_overlay_update(
+        atomic_load_explicit(&climate_view_open, memory_order_acquire));
     log_overlay_update(
         atomic_load_explicit(&log_view_open, memory_order_acquire), &hondata);
 
@@ -446,6 +451,7 @@ static void dial_create(lv_obj_t *screen)
     shift_led = led_create(screen, 42);
 
     air_overlay_create(screen);
+    climate_overlay_create(screen);
     log_overlay_create(screen);
     apply_settings_locked();
 }
@@ -486,7 +492,9 @@ void center_display_show_view(cluster_display_view_t view)
 {
     atomic_store_explicit(&log_view_open, view == CLUSTER_VIEW_LOGS,
                           memory_order_release);
-    atomic_store_explicit(&air_view_forced, view == CLUSTER_VIEW_AIR_RIDE,
+    atomic_store_explicit(&air_view_open, view == CLUSTER_VIEW_AIR_RIDE,
+                          memory_order_release);
+    atomic_store_explicit(&climate_view_open, view == CLUSTER_VIEW_CLIMATE,
                           memory_order_release);
 }
 

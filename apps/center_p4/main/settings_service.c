@@ -287,6 +287,8 @@ static cJSON *settings_to_json(const cluster_settings_t *settings)
                    CLUSTER_GAUGE_SLOT_COUNT);
     cJSON_AddBoolToObject(screen_layout, "rightBatteryEnabled",
                           settings->screen_layout.right_battery_enabled);
+    cJSON_AddNumberToObject(screen_layout, "pressureStyle",
+                            settings->screen_layout.pressure_style);
     cJSON *simulation = cJSON_AddObjectToObject(root, "simulation");
     cJSON_AddBoolToObject(simulation, "enabled",
                           settings_service_simulation_enabled());
@@ -421,6 +423,12 @@ static bool apply_patch(cluster_settings_t *settings, const char *key,
     }
     SET_BOOL(settings->screen_layout.right_battery_enabled,
              "screenLayout.rightBatteryEnabled");
+    if (strcmp(key, "screenLayout.pressureStyle") == 0 &&
+        json_u32(value, &number) &&
+        number < CLUSTER_SETTINGS_PRESSURE_STYLE_COUNT) {
+        settings->screen_layout.pressure_style = (uint8_t)number;
+        return true;
+    }
     return false;
 }
 

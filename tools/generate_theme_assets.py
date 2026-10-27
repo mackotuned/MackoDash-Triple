@@ -6,9 +6,12 @@
 The side displays and the knob show 16-bit (RGB565) colour, which only has
 32 or 64 steps per channel; dark gradients turn into visible bands. Every
 image is therefore ordered-dithered to RGB565 here. The pattern depends only
-on the screen position, so an overlay tile placed at its on-screen offset
+on the screen position, so a tile exported with its on-screen `origin`
 dithers exactly like the background under it. The centre P4 ships PNGs and
 dithers the same way at boot (center_ui.c).
+
+Air Ride, Pressure and Climate pages are drawn by the firmware from the
+theme colours, so they need no artwork here.
 """
 from pathlib import Path
 import shutil
@@ -21,7 +24,6 @@ ROOT = Path(__file__).resolve().parents[1]
 THEMES = ROOT / "ui-mockups" / "themes"
 SIDE = ROOT / "components" / "side_pages" / "assets"
 SPEEDO = ROOT / "components" / "side_display" / "assets"
-CLIMATE = ROOT / "components" / "climate_display" / "assets"
 KNOB = ROOT / "apps" / "knob_s3" / "main" / "assets" / "rgb565z"
 CENTER = ROOT / "apps" / "center_p4" / "main" / "assets" / "themes"
 
@@ -32,18 +34,8 @@ BAYER8 = (
     (15, 47, 7, 39, 13, 45, 5, 37), (63, 31, 55, 23, 61, 29, 53, 21),
 )
 
-# Air control overlay tiles and where they sit on the 480x480 screen.
-AIR_TILES = {
-    **{name: (124, 44) for name in ("sel_all", "sel_front", "sel_rear", "sel_fl",
-                                    "sel_fr", "sel_rl", "sel_rr")},
-    "pressed_prev": (44, 82), "pressed_next": (368, 82),
-    "pressed_up": (125, 203), "pressed_down": (125, 279),
-    "pressed_airout": (105, 359), "pressed_exit": (241, 359),
-}
-
 # Hand-made exports with no matching source yet; left untouched.
 KEEP = {
-    ("classic", "climate"),          # bakes in demo values; page is being redone
     ("classic", "knob:screen_source_*"),
 }
 
@@ -105,16 +97,7 @@ def export_theme(theme: str) -> None:
     if theme == "classic":
         side_source = SIDE / "source" / "data_page" / "side_480_round.png"
     export(side_source, SIDE / f"{prefix}side_480_rgb565.z", size=screen)
-    export(source / "air_480_round.png", SIDE / f"{prefix}air_480_rgb565.z", size=screen)
     export(source / "speedo_480_round.png", SPEEDO / f"{prefix}speedo_480_rgb565.z", size=screen)
-    if (theme, "climate") not in KEEP:
-        export(source / "climate480" / "climate_480_bg.png",
-               CLIMATE / f"{prefix}climate_480_rgb565.z", size=screen)
-    export(source / "airctl" / "control_480_bg.png",
-           SIDE / "airctl" / f"{prefix}control_480_bg.z", size=screen)
-    for name, origin in AIR_TILES.items():
-        export(source / "airctl" / "tiles" / f"{name}.png",
-               SIDE / "airctl" / f"{prefix}{name}.z", origin=origin)
 
     pages = sorted(path.stem for path in KNOB.glob("*.z") if not path.stem.startswith("graphite_"))
     exported = 0
@@ -129,16 +112,9 @@ def export_theme(theme: str) -> None:
 
     # The P4 decodes PNGs itself and dithers them at boot.
     if theme != "classic":
-        center = CENTER / theme
-        copy_png(source / "tach_ek_800.png", center / f"{prefix}tach_ek_800.png")
-        copy_png(source / "airctl" / "pressure_800_bg.png",
-                 center / "airctl" / f"{prefix}pressure_800_bg.png")
-        for name in ("car_none", "car_all", "car_front", "car_rear", "car_fl", "car_fr",
-                     "car_rl", "car_rr", "comp_off", "comp_auto", "comp_run"):
-            copy_png(source / "airctl" / "tiles" / f"{name}.png",
-                     center / "airctl" / f"{prefix}{name}.png")
+        copy_png(source / "tach_ek_800.png", CENTER / theme / f"{prefix}tach_ek_800.png")
 
-    print(f"{theme}: side, speedo, air and climate images plus {exported} knob pages")
+    print(f"{theme}: side and speedo faces plus {exported} knob pages")
 
 
 def main() -> None:

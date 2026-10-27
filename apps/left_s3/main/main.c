@@ -9,6 +9,7 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "side_display.h"
+#include "side_link.h"
 #include "side_pages.h"
 
 /* Air Ride reports are relayed by the P4 every 100 ms. */
@@ -63,11 +64,20 @@ static void air_command(cluster_air_ride_command_code_t code)
 static const side_air_backend_t air_backend = {
     .get_state = air_get_state,
     .command = air_command,
+    .set_compressor = side_link_set_compressor,
 };
+
+static void view_changed(cluster_display_view_t view)
+{
+    side_link_report_view(CLUSTER_DISPLAY_LEFT, view);
+}
+
 static const side_pages_config_t pages_config = {
     .display = CLUSTER_DISPLAY_LEFT,
-    .first_view = CLUSTER_VIEW_DATA,
+    .first_view = CLUSTER_VIEW_PRESSURE,
     .air = &air_backend,
+    .climate = &side_link_climate,
+    .view_changed = view_changed,
 };
 
 /* The left display is the climate gateway: it forwards the P4's target
@@ -124,6 +134,9 @@ static void handle_message(const cluster_frame_view_t *view)
         }
         break;
     }
+    case CLUSTER_MSG_CLIMATE_STATE:
+        side_link_store_climate(view);
+        break;
     case CLUSTER_MSG_OTA_OFFER: {
         /* Climate node updates come through here: the node joins the
          * network just long enough to download its image. */
@@ -195,7 +208,12 @@ void app_main(void)
             ESP_OK) {
             if (view.type == CLUSTER_MSG_HEARTBEAT) {
                 last_heartbeat_us = esp_timer_get_time();
-                if (!center_online) side_pages_set_center_online(true);
+                if (!center_online) {
+                    side_pages_set_center_online(true);
+                    /* A restarted P4 learns this display's page again. */
+                    side_link_report_view(CLUSTER_DISPLAY_LEFT,
+                                          side_pages_current_view());
+                }
                 center_online = true;
             } else {
                 handle_message(&view);

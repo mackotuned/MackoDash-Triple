@@ -1,34 +1,11 @@
 idf_component_register(
     SRCS "side_pages.c" "channel_info.c" "data_page.c" "gauges_page.c"
-         "peaks_page.c" "timer_page.c" "air_page.c"
+         "peaks_page.c" "timer_page.c" "air_page.c" "pressure_page.c"
+         "climate_page.c"
     INCLUDE_DIRS "include"
     PRIV_INCLUDE_DIRS "."
-    REQUIRES climate_display cluster_protocol dash_fonts lvgl settings_schema
-             side_display vehicle_data
+    REQUIRES cluster_protocol dash_fonts lvgl settings_schema
+             side_display esp_timer vehicle_data
     EMBED_FILES "assets/side_480_rgb565.z"
         "assets/graphite_side_480_rgb565.z"
-        "assets/air_480_rgb565.z"
-        "assets/graphite_air_480_rgb565.z"
-        "assets/airctl/control_480_bg.z"
-        "assets/airctl/graphite_control_480_bg.z"
-        "assets/airctl/sel_all.z" "assets/airctl/sel_front.z"
-        "assets/airctl/sel_rear.z" "assets/airctl/sel_fl.z"
-        "assets/airctl/sel_fr.z" "assets/airctl/sel_rl.z"
-        "assets/airctl/sel_rr.z"
-        "assets/airctl/pressed_prev.z" "assets/airctl/pressed_next.z"
-        "assets/airctl/pressed_up.z" "assets/airctl/pressed_down.z"
-        "assets/airctl/pressed_airout.z" "assets/airctl/pressed_exit.z"
-        "assets/airctl/graphite_sel_all.z"
-        "assets/airctl/graphite_sel_front.z"
-        "assets/airctl/graphite_sel_rear.z"
-        "assets/airctl/graphite_sel_fl.z"
-        "assets/airctl/graphite_sel_fr.z"
-        "assets/airctl/graphite_sel_rl.z"
-        "assets/airctl/graphite_sel_rr.z"
-        "assets/airctl/graphite_pressed_prev.z"
-        "assets/airctl/graphite_pressed_next.z"
-        "assets/airctl/graphite_pressed_up.z"
-        "assets/airctl/graphite_pressed_down.z"
-        "assets/airctl/graphite_pressed_airout.z"
-        "assets/airctl/graphite_pressed_exit.z"
 )

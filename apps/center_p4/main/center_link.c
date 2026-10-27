@@ -16,15 +16,17 @@
 
 static const char *TAG = "center_link";
 
-/* Last view selected for each display, and the views to restore when the
- * knob leaves its Air Ride page. Only touched by the receive task. */
+/* What each display shows (the sides report their swipes), and the right
+ * display's view to restore when the knob leaves Air Ride or Climate. The
+ * center's entry is its own choice (tach or logs); while a side shows the
+ * Air Ride or Climate controller the center shows that full view instead.
+ * Only touched by the receive task. */
 static cluster_display_view_t display_views[CLUSTER_DISPLAY_COUNT] = {
-    [CLUSTER_DISPLAY_LEFT] = CLUSTER_VIEW_DATA,
+    [CLUSTER_DISPLAY_LEFT] = CLUSTER_VIEW_PRESSURE,
     [CLUSTER_DISPLAY_CENTER] = CLUSTER_VIEW_TACHOMETER,
-    [CLUSTER_DISPLAY_RIGHT] = CLUSTER_VIEW_AIR_RIDE,
+    [CLUSTER_DISPLAY_RIGHT] = CLUSTER_VIEW_DATA,
 };
-static cluster_display_view_t saved_center_view = CLUSTER_VIEW_TACHOMETER;
-static cluster_display_view_t saved_right_view = CLUSTER_VIEW_AIR_RIDE;
+static cluster_display_view_t saved_right_view = CLUSTER_VIEW_DATA;
 static bool knob_air_view_open;
 static cluster_display_view_t saved_climate_right_view = CLUSTER_VIEW_DATA;
 static bool knob_climate_view_open;
@@ -49,16 +51,32 @@ static bool display_mode_supported(cluster_display_target_t target,
     switch (target) {
     case CLUSTER_DISPLAY_CENTER:
         return view == CLUSTER_VIEW_TACHOMETER ||
-               view == CLUSTER_VIEW_AIR_RIDE || view == CLUSTER_VIEW_LOGS;
+               view == CLUSTER_VIEW_AIR_RIDE || view == CLUSTER_VIEW_LOGS ||
+               view == CLUSTER_VIEW_CLIMATE;
     case CLUSTER_DISPLAY_LEFT:
     case CLUSTER_DISPLAY_RIGHT:
         return view == CLUSTER_VIEW_DATA || view == CLUSTER_VIEW_SPEEDOMETER ||
                view == CLUSTER_VIEW_AIR_RIDE || view == CLUSTER_VIEW_CLIMATE ||
                view == CLUSTER_VIEW_GAUGES || view == CLUSTER_VIEW_PEAKS ||
-               view == CLUSTER_VIEW_TIMER;
+               view == CLUSTER_VIEW_TIMER || view == CLUSTER_VIEW_PRESSURE;
     default:
         return false;
     }
+}
+
+static bool side_shows(cluster_display_view_t view)
+{
+    return display_views[CLUSTER_DISPLAY_LEFT] == view ||
+           display_views[CLUSTER_DISPLAY_RIGHT] == view;
+}
+
+/* A side showing a controller opens its full view on the center. */
+static void update_center_view(void)
+{
+    cluster_display_view_t view = display_views[CLUSTER_DISPLAY_CENTER];
+    if (side_shows(CLUSTER_VIEW_AIR_RIDE)) view = CLUSTER_VIEW_AIR_RIDE;
+    else if (side_shows(CLUSTER_VIEW_CLIMATE)) view = CLUSTER_VIEW_CLIMATE;
+    center_display_show_view(view);
 }
 
 static esp_err_t apply_display_mode(cluster_display_target_t target,
@@ -66,10 +84,8 @@ static esp_err_t apply_display_mode(cluster_display_target_t target,
 {
     if (!display_mode_supported(target, view)) return ESP_ERR_NOT_SUPPORTED;
     display_views[target] = view;
-    if (target == CLUSTER_DISPLAY_CENTER) {
-        center_display_show_view(view);
-        return ESP_OK;
-    }
+    update_center_view();
+    if (target == CLUSTER_DISPLAY_CENTER) return ESP_OK;
 
     const cluster_display_mode_t mode = {.target = target, .view = view};
     uint8_t payload[CLUSTER_DISPLAY_MODE_PAYLOAD_SIZE];
@@ -83,24 +99,19 @@ static esp_err_t apply_display_mode(cluster_display_target_t target,
         CLUSTER_MSG_DISPLAY_MODE, payload, sizeof(payload));
 }
 
-/* The knob's Air Ride page takes over the center and right displays and
- * hands them back to their previous views when it closes. */
+/* The knob's Air Ride page puts the controller on the right display (the
+ * center follows) and hands the right display back when it closes. */
 static void set_knob_air_view(bool open)
 {
     if (open == knob_air_view_open) return;
     knob_air_view_open = open;
     if (open) {
-        saved_center_view = display_views[CLUSTER_DISPLAY_CENTER];
         saved_right_view = display_views[CLUSTER_DISPLAY_RIGHT];
-        ESP_ERROR_CHECK_WITHOUT_ABORT(apply_display_mode(
-            CLUSTER_DISPLAY_CENTER, CLUSTER_VIEW_AIR_RIDE));
         ESP_ERROR_CHECK_WITHOUT_ABORT(apply_display_mode(
             CLUSTER_DISPLAY_RIGHT, CLUSTER_VIEW_AIR_RIDE));
     } else {
         ESP_ERROR_CHECK_WITHOUT_ABORT(
             air_link_send_command(CLUSTER_AIR_RIDE_RELEASE));
-        ESP_ERROR_CHECK_WITHOUT_ABORT(
-            apply_display_mode(CLUSTER_DISPLAY_CENTER, saved_center_view));
         ESP_ERROR_CHECK_WITHOUT_ABORT(
             apply_display_mode(CLUSTER_DISPLAY_RIGHT, saved_right_view));
     }
@@ -217,9 +228,11 @@ static void handle_climate_state(const cluster_frame_view_t *view,
         };
     }
     taskEXIT_CRITICAL(&climate_lock);
-    /* The knob shows the node's positions; relay the report unchanged. */
+    /* The knob and the side climate controllers show the node's positions;
+     * relay the report unchanged. */
     ESP_ERROR_CHECK_WITHOUT_ABORT(cluster_wireless_send(
-        CLUSTER_WIRELESS_ROLE_KNOB, frame, frame_size));
+        CLUSTER_WIRELESS_ROLE_KNOB | CLUSTER_WIRELESS_ROLE_SIDES, frame,
+        frame_size));
 }
 
 static esp_err_t send_logging_status(void)
@@ -385,6 +398,17 @@ static void receive_task(void *argument)
             ESP_ERROR_CHECK_WITHOUT_ABORT(cluster_wireless_send(
                 CLUSTER_WIRELESS_ROLE_KNOB | CLUSTER_WIRELESS_ROLE_LEFT, frame,
                 frame_size));
+        } else if (view.type == CLUSTER_MSG_DISPLAY_MODE) {
+            /* A side display reports its page (a swipe or our request). */
+            cluster_display_mode_t mode;
+            if (cluster_display_mode_decode(view.payload, view.payload_size,
+                                            &mode) == CLUSTER_PROTOCOL_OK &&
+                (mode.target == CLUSTER_DISPLAY_LEFT ||
+                 mode.target == CLUSTER_DISPLAY_RIGHT) &&
+                display_mode_supported(mode.target, mode.view)) {
+                display_views[mode.target] = mode.view;
+                update_center_view();
+            }
         } else if (view.type == CLUSTER_MSG_AIR_RIDE_COMMAND) {
             /* Touch controls on the left display; the right display owns the
              * Air Ride radio. Gated like phone commands. */
@@ -396,6 +420,16 @@ static void receive_task(void *argument)
             }
         }
     }
+}
+
+bool center_link_get_climate(cluster_climate_command_t *target)
+{
+    cluster_climate_state_t state;
+    const bool online = climate_online(&state);
+    taskENTER_CRITICAL(&climate_lock);
+    *target = climate_target;
+    taskEXIT_CRITICAL(&climate_lock);
+    return online;
 }
 
 void center_link_start(void)
@@ -457,6 +491,7 @@ static esp_err_t send_display_settings(void)
         display_settings.right_gauge_channels[slot] =
             (uint8_t)layout->right_gauge_channels[slot];
     }
+    display_settings.pressure_style = layout->pressure_style;
     uint8_t payload[CLUSTER_LEFT_SETTINGS_PAYLOAD_SIZE];
     ESP_ERROR_CHECK(cluster_left_settings_encode(&display_settings, payload,
                                                  sizeof(payload)));

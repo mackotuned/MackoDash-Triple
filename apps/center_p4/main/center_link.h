@@ -5,6 +5,10 @@
 /* Starts the task that handles knob commands and Air Ride state reports. */
 void center_link_start(void);
 
+/* Climate dial targets for the center's Climate view; false while the
+ * climate node is offline. Safe from any task. */
+bool center_link_get_climate(cluster_climate_command_t *target);
+
 /* Periodic broadcasts from the main loop. They are dropped quietly while the
  * wireless link is down. */
 void center_link_send_vehicle(const cluster_vehicle_fast_t *vehicle);

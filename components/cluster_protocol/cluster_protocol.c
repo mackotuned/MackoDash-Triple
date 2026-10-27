@@ -349,6 +349,7 @@ cluster_protocol_result_t cluster_left_settings_encode(
            sizeof(settings->left_gauge_channels));
     memcpy(&payload[51], settings->right_gauge_channels,
            sizeof(settings->right_gauge_channels));
+    payload[57] = settings->pressure_style;
     return CLUSTER_PROTOCOL_OK;
 }
 
@@ -393,6 +394,8 @@ cluster_protocol_result_t cluster_left_settings_decode(
            sizeof(settings->left_gauge_channels));
     memcpy(settings->right_gauge_channels, &payload[51],
            sizeof(settings->right_gauge_channels));
+    settings->pressure_style = payload[57] < CLUSTER_PRESSURE_STYLE_COUNT
+        ? payload[57] : CLUSTER_PRESSURE_STYLE_QUAD;
     return CLUSTER_PROTOCOL_OK;
 }
 
