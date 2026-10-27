@@ -20,6 +20,11 @@ esp_err_t side_display_lock(int32_t timeout_ms);
 void side_display_unlock(void);
 esp_err_t side_display_set_brightness(uint8_t percent);
 
+/* The board's microSD slot (SDMMC, 1-bit). Call after side_display_start:
+ * the card shares two pins with the panel's start-up bus. Never formats. */
+#define SIDE_SD_MOUNT_POINT "/sdcard"
+esp_err_t side_display_sd_mount(void);
+
 #ifdef __cplusplus
 }
 #endif

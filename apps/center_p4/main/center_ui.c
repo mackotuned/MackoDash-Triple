@@ -23,7 +23,7 @@ static size_t face_backdrop_count;
 
 const center_palette_t *center_palette(size_t theme)
 {
-    static const center_palette_t palettes[CLUSTER_THEME_COUNT] = {
+    static const center_palette_t palettes[CLUSTER_THEME_BUILTIN_COUNT] = {
         [CLUSTER_THEME_CLASSIC] = {
             .background = 0x0B0B0C, .track = 0x2C2C2F, .line = 0x3A3A3D,
             .text = 0xECECE7, .dim = 0x969692, .accent = 0xE81E1E,
@@ -35,7 +35,7 @@ const center_palette_t *center_palette(size_t theme)
             .warn = 0xFF564A, .fill = 0x5EC8F2,
         },
     };
-    return &palettes[theme < CLUSTER_THEME_COUNT ? theme
+    return &palettes[theme < CLUSTER_THEME_BUILTIN_COUNT ? theme
                                                  : CLUSTER_THEME_CLASSIC];
 }
 

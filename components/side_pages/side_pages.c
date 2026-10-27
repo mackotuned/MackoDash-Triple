@@ -6,6 +6,8 @@
 
 #include "esp_check.h"
 #include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "settings_schema.h"
 #include "side_display.h"
 #include "side_image.h"
@@ -97,6 +99,15 @@ static atomic_bool panel_lit = ATOMIC_VAR_INIT(false);
 static atomic_bool boot_done = ATOMIC_VAR_INIT(false);
 static atomic_uint_fast8_t wanted_brightness = ATOMIC_VAR_INIT(95U);
 
+/* Civic EX replaces every page with its gauge; the face comes from the SD
+ * card (or the P4) through config->load_theme_file on a worker task. */
+#define CIVIC_FACE_BYTES (480U * 480U * 2U)
+#define CIVIC_RETRY_MS 3000U
+static lv_obj_t *civic_screen;
+static bool civic_active;
+static atomic_bool civic_wanted = ATOMIC_VAR_INIT(false);
+static TaskHandle_t civic_loader;
+
 static void boot_cover_create(void);
 static void boot_tick(lv_timer_t *timer);
 
@@ -177,7 +188,7 @@ static void page_loaded_event(lv_event_t *event)
 static void page_swipe_event(lv_event_t *event)
 {
     const lv_event_code_t code = lv_event_get_code(event);
-    if (page_transitioning ||
+    if (civic_active || page_transitioning ||
         (code != LV_EVENT_GESTURE_LEFT && code != LV_EVENT_GESTURE_RIGHT)) {
         return;
     }
@@ -242,6 +253,7 @@ void side_pages_create(lv_obj_t *screen, void *context)
     if (first == PAGE_AIR_RIDE) air_page_enter();
     if (first != PAGE_DATA) lv_screen_load(screens[first]);
 
+    civic_screen = civic_page_create(config->display);
     boot_cover_create();
     boot_state_us = esp_timer_get_time();
     boot_timer = lv_timer_create(boot_tick, 20, NULL);
@@ -311,6 +323,7 @@ static void sweep_feed(float level)
     side_speedometer_update(vehicle.speed_tenths_kph, true);
     data_pages[PAGE_DATA]->update(&vehicle);
     data_pages[PAGE_GAUGES]->update(&vehicle);
+    civic_page_update(&vehicle);
     pressure_page_set_sweep(level);
 }
 
@@ -403,6 +416,10 @@ void side_pages_show_view(cluster_display_view_t view)
     side_page_t next;
     if (!page_for_view(view, &next)) return;
     if (side_display_lock(LOCK_TIMEOUT_MS) != ESP_OK) return;
+    if (civic_active) { /* the theme shows its gauge only */
+        side_display_unlock();
+        return;
+    }
     switch_page_locked(next);
     lv_screen_load(screens[page]);
     side_display_unlock();
@@ -419,6 +436,47 @@ void side_pages_set_center_online(bool online)
     if (side_display_lock(LOCK_TIMEOUT_MS) != ESP_OK) return;
     update_offline_locked();
     side_display_unlock();
+}
+
+static void civic_loader_task(void *argument)
+{
+    (void)argument;
+    while (atomic_load_explicit(&civic_wanted, memory_order_acquire)) {
+        uint8_t *face = config->load_theme_file
+            ? config->load_theme_file("civic_ex", civic_page_face_name(),
+                                      CIVIC_FACE_BYTES)
+            : NULL;
+        if (face) {
+            if (side_display_lock(UPDATE_LOCK_TIMEOUT_MS) == ESP_OK) {
+                civic_page_set_face(face); /* kept for the life of the app */
+                side_display_unlock();
+            }
+            break;
+        }
+        vTaskDelay(pdMS_TO_TICKS(CIVIC_RETRY_MS));
+    }
+    civic_loader = NULL;
+    vTaskDelete(NULL);
+}
+
+/* Shows the Civic EX gauge instead of the pages (or puts the pages back),
+ * loading its face the first time. */
+static void set_civic_locked(bool active)
+{
+    static bool face_requested;
+    atomic_store_explicit(&civic_wanted, active, memory_order_release);
+    if (active == civic_active) return;
+    civic_active = active;
+    if (active) {
+        lv_screen_load(civic_screen);
+        if (!face_requested &&
+            xTaskCreate(civic_loader_task, "civic_face", 4096, NULL, 3,
+                        &civic_loader) == pdPASS) {
+            face_requested = true;
+        }
+    } else {
+        lv_screen_load(screens[page]);
+    }
 }
 
 void side_pages_apply_settings(const cluster_left_settings_t *settings)
@@ -449,6 +507,7 @@ void side_pages_apply_settings(const cluster_left_settings_t *settings)
             lv_obj_set_hidden(face_backdrops[index], graphite);
         }
     }
+    set_civic_locked(settings->theme == CLUSTER_THEME_CIVIC_EX);
     air_page_set_graphite(graphite);
     pressure_page_apply_settings(settings);
     climate_page_set_graphite(graphite);
@@ -530,5 +589,6 @@ void side_pages_update_vehicle(const cluster_vehicle_fast_t *vehicle)
     for (size_t index = 0; index < DATA_PAGE_COUNT; ++index) {
         data_pages[index]->update(vehicle);
     }
+    civic_page_update(vehicle);
     side_display_unlock();
 }

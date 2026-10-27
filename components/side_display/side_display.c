@@ -6,6 +6,7 @@
 #include "driver/gpio.h"
 #include "driver/i2c_master.h"
 #include "driver/ledc.h"
+#include "driver/sdmmc_host.h"
 #include "esp_check.h"
 #include "esp_io_expander_tca9554.h"
 #include "esp_lcd_panel_io_additions.h"
@@ -15,6 +16,7 @@
 #include "esp_lcd_touch_gt911.h"
 #include "esp_log.h"
 #include "esp_lv_adapter.h"
+#include "esp_vfs_fat.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "lvgl.h"
@@ -40,6 +42,15 @@
 #define SIDE_LCD_CS_PIN IO_EXPANDER_PIN_NUM_2
 
 static const char *TAG = "side_display";
+
+/* microSD (Waveshare 2.8C): SDMMC 1-bit on CLK 2, CMD 1, D0 42; D3 is held
+ * high through the IO expander. */
+#define SIDE_SD_CLK_GPIO 2
+#define SIDE_SD_CMD_GPIO 1
+#define SIDE_SD_D0_GPIO 42
+#define SIDE_SD_D3_PIN IO_EXPANDER_PIN_NUM_4
+
+static esp_io_expander_handle_t board_expander;
 
 static esp_err_t touch_start(i2c_master_bus_handle_t i2c_bus,
                              esp_io_expander_handle_t io_expander,
@@ -213,6 +224,7 @@ esp_err_t side_display_start(side_display_builder_t builder, void *context,
                             ESP_IO_EXPANDER_I2C_TCA9554_ADDRESS_000,
                             &io_expander),
                         TAG, "TCA9554 initialization failed");
+    board_expander = io_expander;
     ESP_RETURN_ON_ERROR(esp_io_expander_set_dir(
                             io_expander, SIDE_LCD_RESET_PIN,
                             IO_EXPANDER_OUTPUT),
@@ -333,4 +345,41 @@ esp_err_t side_display_lock(int32_t timeout_ms)
 void side_display_unlock(void)
 {
     esp_lv_adapter_unlock();
+}
+
+esp_err_t side_display_sd_mount(void)
+{
+    ESP_RETURN_ON_FALSE(board_expander != NULL, ESP_ERR_INVALID_STATE, TAG,
+                        "Display not started");
+    ESP_RETURN_ON_ERROR(esp_io_expander_set_dir(board_expander, SIDE_SD_D3_PIN,
+                                                IO_EXPANDER_OUTPUT),
+                        TAG, "SD D3 pin configuration failed");
+    ESP_RETURN_ON_ERROR(esp_io_expander_set_level(board_expander,
+                                                  SIDE_SD_D3_PIN, 1),
+                        TAG, "SD D3 enable failed");
+    vTaskDelay(pdMS_TO_TICKS(10));
+
+    sdmmc_host_t host = SDMMC_HOST_DEFAULT();
+    sdmmc_slot_config_t slot = SDMMC_SLOT_CONFIG_DEFAULT();
+    slot.width = 1;
+    slot.clk = SIDE_SD_CLK_GPIO;
+    slot.cmd = SIDE_SD_CMD_GPIO;
+    slot.d0 = SIDE_SD_D0_GPIO;
+    slot.flags |= SDMMC_SLOT_FLAG_INTERNAL_PULLUP;
+    const esp_vfs_fat_sdmmc_mount_config_t mount = {
+        .format_if_mount_failed = false,
+        .max_files = 4,
+        .allocation_unit_size = 16 * 1024,
+    };
+    sdmmc_card_t *card = NULL;
+    const esp_err_t error = esp_vfs_fat_sdmmc_mount(SIDE_SD_MOUNT_POINT, &host,
+                                                    &slot, &mount, &card);
+    if (error == ESP_OK) {
+        ESP_LOGI(TAG, "SD card mounted (%llu MB)",
+                 (unsigned long long)card->csd.capacity * card->csd.sector_size /
+                     (1024ULL * 1024ULL));
+    } else {
+        ESP_LOGW(TAG, "No SD card: %s", esp_err_to_name(error));
+    }
+    return error;
 }

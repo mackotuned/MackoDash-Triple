@@ -78,6 +78,7 @@ static const side_pages_config_t pages_config = {
     .air = &air_backend,
     .climate = &side_link_climate,
     .view_changed = view_changed,
+    .load_theme_file = side_link_theme_file,
 };
 
 /* The left display is the climate gateway: it forwards the P4's target
@@ -181,6 +182,9 @@ void app_main(void)
     cluster_ota_set_progress_handler(side_pages_show_update);
     ESP_ERROR_CHECK(side_display_start(side_pages_create,
                                        (void *)&pages_config, true));
+    /* Theme files; the display works without a card (themes then come
+     * from the P4 each boot). */
+    side_display_sd_mount();
 
     const cluster_wireless_config_t wireless_config = {
         .role = CLUSTER_WIRELESS_ROLE_LEFT,

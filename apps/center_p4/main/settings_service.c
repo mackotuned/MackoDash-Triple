@@ -23,6 +23,7 @@
 #include "nvs.h"
 #include "nvs_flash.h"
 #include "ota_service.h"
+#include "theme_service.h"
 
 #define SETTINGS_RECORD_MAGIC 0x4D445354UL
 #define SETTINGS_NAMESPACE "cluster"
@@ -809,7 +810,7 @@ static esp_err_t start_http(void)
 {
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.stack_size = 8192;
-    config.max_uri_handlers = 16;  /* 11 here plus the OTA service */
+    config.max_uri_handlers = 20;  /* 11 here plus the OTA and theme services */
     /* httpd needs max_open_sockets + 3 LWIP sockets, and the DNS server and
      * cluster UDP link hold more. With the default CONFIG_LWIP_MAX_SOCKETS=10,
      * the stock value (7) leaves accept() failing under load. 5 fits; with
@@ -841,6 +842,8 @@ static esp_err_t start_http(void)
         httpd_register_err_handler(http_server, HTTPD_404_NOT_FOUND,
                                    not_found_handler),
         TAG, "register portal redirect");
+    ESP_RETURN_ON_ERROR(theme_service_register(http_server), TAG,
+                        "register theme service");
     return ota_service_register(http_server);
 }
 

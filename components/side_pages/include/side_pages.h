@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include "cluster_protocol.h"
@@ -64,6 +65,10 @@ typedef struct {
     /* Reports page changes (swipes included) so the P4 can follow. Runs with
      * the LVGL lock held; must not block. */
     void (*view_changed)(cluster_display_view_t view);
+    /* Loads an SD-theme file into PSRAM (see side_link_theme_file); called
+     * from a worker task, may block. */
+    uint8_t *(*load_theme_file)(const char *theme, const char *name,
+                                size_t size);
 } side_pages_config_t;
 
 /* side_display builder; context is a side_pages_config_t that must outlive

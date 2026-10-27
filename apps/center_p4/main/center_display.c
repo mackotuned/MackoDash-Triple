@@ -7,6 +7,7 @@
 
 #include "air_overlay.h"
 #include "climate_overlay.h"
+#include "theme_service.h"
 #include "bsp/display.h"
 #include "bsp/esp-bsp.h"
 #include "center_ui.h"
@@ -57,8 +58,8 @@ static const lv_opa_t classic_glow_opacities[RPM_GLOW_LAYER_COUNT] = {
     230, 120, 40,
 };
 
-static lv_image_dsc_t tach_face_images[CLUSTER_THEME_COUNT];
-static lv_obj_t *tach_backgrounds[CLUSTER_THEME_COUNT];
+static lv_image_dsc_t tach_face_images[CLUSTER_THEME_BUILTIN_COUNT];
+static lv_obj_t *tach_backgrounds[CLUSTER_THEME_BUILTIN_COUNT];
 static lv_obj_t *rpm_scale;
 static lv_obj_t *rpm_glow_layers[RPM_GLOW_LAYER_COUNT];
 static lv_obj_t *rpm_needle;
@@ -67,6 +68,26 @@ static lv_obj_t *odometer_label;
 static lv_obj_t *gear_label;
 static lv_obj_t *vtec_led;
 static lv_obj_t *shift_led;
+/* Built-in tach parts hidden while an SD theme draws its own. */
+static lv_obj_t *gear_caption;
+static lv_obj_t *odo_caption;
+static lv_obj_t *odo_window;
+
+/* Civic EX: the stock EK tach from the SD card, its own needle, hub and
+ * odometer; no gear, shift lights or glow (per-theme by design). */
+#define CIVIC_RPM_MAX 8000U
+#define CIVIC_NEEDLE_LENGTH 330
+static struct {
+    lv_obj_t *layer;
+    lv_obj_t *face;
+    lv_obj_t *scale;
+    lv_obj_t *needle;
+    lv_obj_t *odometer;
+    lv_obj_t *missing;
+    lv_image_dsc_t image;
+    bool loaded;
+    bool active;
+} civic;
 static esp_lv_decoder_handle_t image_decoder;
 
 /* Owned by the LVGL task: a copy of the settings, refreshed when they change. */
@@ -140,6 +161,16 @@ static void set_led(lv_obj_t *led, bool active, uint32_t color,
 
 static void tach_set_rpm(uint16_t rpm)
 {
+    if (civic.active) {
+        if (!tach.valid || rpm != tach.rpm) {
+            lv_scale_set_line_needle_value(
+                civic.scale, civic.needle, CIVIC_NEEDLE_LENGTH,
+                rpm < CIVIC_RPM_MAX ? rpm : CIVIC_RPM_MAX);
+        }
+        tach.rpm = rpm;
+        tach.valid = true;
+        return;
+    }
     /* At the redline the arc and shift light blink if flashing is enabled. */
     const bool flash_on = rpm < settings.engine.redline_rpm ||
         !settings.engine.redline_flash ||
@@ -189,10 +220,26 @@ static void apply_settings_locked(void)
     const bool graphite = graphite_theme();
     const size_t theme = graphite ? CLUSTER_THEME_GRAPHITE
                                   : CLUSTER_THEME_CLASSIC;
+    civic.active = settings.appearance.theme == CLUSTER_THEME_CIVIC_EX;
+    if (civic.active && !civic.loaded) {
+        civic.loaded = theme_service_load_rgb565("civic_ex", "tach_800.rgb565",
+                                                 800, 800, &civic.image) == ESP_OK;
+        if (civic.loaded) lv_image_set_src(civic.face, &civic.image);
+    }
+    lv_obj_set_hidden(civic.layer, !civic.active);
+    lv_obj_set_hidden(civic.missing, civic.loaded);
+    lv_obj_t *const builtin_parts[] = {
+        rpm_scale, rpm_needle_hub, gear_caption, gear_label, odo_caption,
+        odo_window, vtec_led, shift_led,
+    };
+    for (size_t index = 0; index < sizeof(builtin_parts) / sizeof(builtin_parts[0]);
+         ++index) {
+        lv_obj_set_hidden(builtin_parts[index], civic.active);
+    }
 
-    for (size_t index = 0; index < CLUSTER_THEME_COUNT; ++index) {
+    for (size_t index = 0; index < CLUSTER_THEME_BUILTIN_COUNT; ++index) {
         center_ui_theme_image_set_active(tach_backgrounds[index],
-                                         index == theme);
+                                         !civic.active && index == theme);
     }
     air_overlay_set_theme(theme);
     climate_overlay_set_theme(theme);
@@ -203,7 +250,7 @@ static void apply_settings_locked(void)
         lv_obj_t *glow = rpm_glow_layers[index];
         const lv_coord_t diameter = graphite ? 702
                                              : classic_glow_diameters[index];
-        lv_obj_set_hidden(glow, graphite && index != 0U);
+        lv_obj_set_hidden(glow, civic.active || (graphite && index != 0U));
         lv_obj_set_size(glow, diameter, diameter);
         lv_arc_set_bg_angles(glow, graphite ? 135 : 140, graphite ? 45 : 40);
         lv_obj_set_style_arc_width(glow, graphite ? 26 : 10, LV_PART_INDICATOR);
@@ -303,6 +350,11 @@ static void status_update(lv_timer_t *timer)
     snprintf(text, sizeof(text), "%06" PRIu64 ".%" PRIu64,
              odometer_tenths_miles / 10ULL, odometer_tenths_miles % 10ULL);
     center_ui_label_set_text(odometer_label, text);
+    if (civic.active) {
+        snprintf(text, sizeof(text), "%06" PRIu64,
+                 (odometer_tenths_miles / 10ULL) % 1000000ULL);
+        center_ui_label_set_text(civic.odometer, text);
+    }
 
     char digit[4];
     center_ui_label_set_text(
@@ -405,19 +457,80 @@ static lv_obj_t *led_create(lv_obj_t *screen, int32_t x_offset)
     return led;
 }
 
+/* Geometry from ui-mockups/themes/civic_ex/layout.json: 0 rpm 125 degrees
+ * left of 12 o'clock, 250 degree sweep, odometer LCD at (290,548)-(510,612). */
+static void civic_create(lv_obj_t *screen)
+{
+    civic.layer = lv_obj_create(screen);
+    lv_obj_remove_style_all(civic.layer);
+    lv_obj_set_size(civic.layer, 800, 800);
+    lv_obj_center(civic.layer);
+    lv_obj_set_clickable(civic.layer, false);
+    lv_obj_set_style_bg_color(civic.layer, lv_color_hex(0x2A2A2E), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(civic.layer, LV_OPA_COVER, LV_PART_MAIN);
+
+    civic.face = lv_image_create(civic.layer);
+    lv_obj_set_pos(civic.face, 0, 0);
+    lv_obj_set_clickable(civic.face, false);
+    civic.missing = center_ui_label_create(
+        civic.layer, "CIVIC EX THEME NOT ON SD CARD\nrun tools/theme_push.py",
+        &lv_font_montserrat_24, 0xF2F2EE);
+    lv_obj_align(civic.missing, LV_ALIGN_CENTER, 0, -160);
+
+    civic.odometer = center_ui_label_create(civic.layer, "000000",
+                                            &lv_font_montserrat_48, 0x202420);
+    lv_obj_set_width(civic.odometer, 220);
+    lv_obj_set_pos(civic.odometer, 290, 552);
+
+    civic.scale = lv_scale_create(civic.layer);
+    lv_obj_set_size(civic.scale, 800, 800);
+    lv_obj_center(civic.scale);
+    lv_scale_set_mode(civic.scale, LV_SCALE_MODE_ROUND_INNER);
+    lv_scale_set_range(civic.scale, 0, CIVIC_RPM_MAX);
+    lv_scale_set_angle_range(civic.scale, 250);
+    lv_scale_set_rotation(civic.scale, 145);
+    lv_scale_set_total_tick_count(civic.scale, 0);
+    lv_scale_set_label_show(civic.scale, false);
+    lv_obj_set_style_bg_opa(civic.scale, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_arc_width(civic.scale, 0, LV_PART_MAIN);
+    civic.needle = lv_line_create(civic.scale);
+    lv_obj_set_style_line_width(civic.needle, 12, LV_PART_MAIN);
+    lv_obj_set_style_line_rounded(civic.needle, true, LV_PART_MAIN);
+    lv_obj_set_style_line_color(civic.needle, lv_color_hex(0xEEEEEA),
+                                LV_PART_MAIN);
+    lv_scale_set_line_needle_value(civic.scale, civic.needle,
+                                   CIVIC_NEEDLE_LENGTH, 0);
+
+    lv_obj_t *hub = lv_obj_create(civic.layer);
+    lv_obj_remove_style_all(hub);
+    lv_obj_set_size(hub, 96, 96);
+    lv_obj_center(hub);
+    lv_obj_set_style_radius(hub, LV_RADIUS_CIRCLE, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(hub, lv_color_hex(0x0C0C0D), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(hub, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_t *shine = lv_obj_create(hub);
+    lv_obj_remove_style_all(shine);
+    lv_obj_set_size(shine, 30, 18);
+    lv_obj_set_pos(shine, 24, 16);
+    lv_obj_set_style_radius(shine, LV_RADIUS_CIRCLE, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(shine, lv_color_hex(0x2E2E33), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(shine, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_hidden(civic.layer, true);
+}
+
 static void dial_create(lv_obj_t *screen)
 {
-    static const uint8_t *const face_starts[CLUSTER_THEME_COUNT] = {
+    static const uint8_t *const face_starts[CLUSTER_THEME_BUILTIN_COUNT] = {
         tach_face_png_start, graphite_tach_face_png_start,
     };
-    static const uint8_t *const face_ends[CLUSTER_THEME_COUNT] = {
+    static const uint8_t *const face_ends[CLUSTER_THEME_BUILTIN_COUNT] = {
         tach_face_png_end, graphite_tach_face_png_end,
     };
 
     lv_obj_set_style_bg_color(screen, lv_color_black(), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, LV_PART_MAIN);
 
-    for (size_t theme = 0; theme < CLUSTER_THEME_COUNT; ++theme) {
+    for (size_t theme = 0; theme < CLUSTER_THEME_BUILTIN_COUNT; ++theme) {
         center_ui_png_init(&tach_face_images[theme], face_starts[theme],
                            face_ends[theme], 800, 800);
         center_ui_flatten_to_rgb565(&tach_face_images[theme]);
@@ -475,18 +588,18 @@ static void dial_create(lv_obj_t *screen)
     lv_obj_set_style_border_width(rpm_needle_hub, 0, LV_PART_MAIN);
     lv_obj_set_scrollable(rpm_needle_hub, false);
 
-    lv_obj_t *gear_caption = center_ui_label_create(
+    gear_caption = center_ui_label_create(
         screen, "GEAR", &lv_font_montserrat_14, 0x9A9A96);
     lv_obj_align(gear_caption, LV_ALIGN_CENTER, 0, 148);
     gear_label = center_ui_label_create(
         screen, "--", &lv_font_montserrat_24, 0xECECE7);
     lv_obj_align(gear_label, LV_ALIGN_CENTER, 0, 174);
 
-    lv_obj_t *odo_caption = center_ui_label_create(
+    odo_caption = center_ui_label_create(
         screen, "ODO", &lv_font_montserrat_14, 0x9A9A96);
     lv_obj_align(odo_caption, LV_ALIGN_CENTER, 0, 253);
 
-    lv_obj_t *odo_window = lv_obj_create(screen);
+    odo_window = lv_obj_create(screen);
     lv_obj_set_size(odo_window, 190, 56);
     lv_obj_align(odo_window, LV_ALIGN_CENTER, 0, 292);
     lv_obj_set_scrollable(odo_window, false);
@@ -503,6 +616,7 @@ static void dial_create(lv_obj_t *screen)
 
     vtec_led = led_create(screen, -42);
     shift_led = led_create(screen, 42);
+    civic_create(screen);
 
     air_overlay_create(screen);
     climate_overlay_create(screen);

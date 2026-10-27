@@ -44,8 +44,14 @@ typedef enum {
 typedef enum {
     CLUSTER_THEME_CLASSIC = 0,
     CLUSTER_THEME_GRAPHITE,
+    /* Themes from here on load their art from the SD cards (sd_themes/). */
+    CLUSTER_THEME_CIVIC_EX,
     CLUSTER_THEME_COUNT,
 } cluster_theme_t;
+
+/* Themes whose art is built into the firmware; arrays of per-theme art are
+ * this long, and SD themes fall back to classic for anything they lack. */
+#define CLUSTER_THEME_BUILTIN_COUNT 2U
 
 typedef enum {
     CLUSTER_LOG_GENERAL = 0,

@@ -1,6 +1,8 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
 
 #include "cluster_protocol.h"
 #include "side_pages.h"
@@ -22,6 +24,12 @@ void side_link_store_climate(const cluster_frame_view_t *view);
 /* The P4 adds its compressor thresholds and forwards to the Air Ride
  * display. */
 void side_link_set_compressor(bool on);
+
+/* Loads an SD-theme file (<theme>/<name>, exactly size bytes) into PSRAM:
+ * from this display's SD card when it has it, otherwise from the P4, keeping
+ * a copy on the card. Blocking (seconds on a download); NULL if neither has
+ * it yet. The caller frees the buffer with heap_caps_free(). */
+uint8_t *side_link_theme_file(const char *theme, const char *name, size_t size);
 
 /* Tells the P4 which page this display shows, so it can follow (the center
  * opens Air Ride or Climate while a side shows that controller). */

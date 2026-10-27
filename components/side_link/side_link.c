@@ -1,8 +1,19 @@
 #include "side_link.h"
 
+#include <errno.h>
+#include <stdio.h>
+#include <sys/stat.h>
+
+#include "cluster_ota.h"
 #include "cluster_wireless.h"
+#include "esp_heap_caps.h"
+#include "esp_http_client.h"
+#include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "side_display.h"
+
+static const char *TAG = "side_link";
 
 /* The node reports about every 500 ms. */
 #define CLIMATE_STATE_TIMEOUT_US 2000000LL
@@ -86,4 +97,85 @@ void side_link_report_view(cluster_display_target_t self,
                                       CLUSTER_MSG_DISPLAY_MODE, payload,
                                       sizeof(payload));
     }
+}
+
+static uint8_t *read_card(const char *path, size_t size)
+{
+    struct stat info;
+    if (stat(path, &info) != 0 || (size_t)info.st_size != size) return NULL;
+    uint8_t *data = heap_caps_malloc(size, MALLOC_CAP_SPIRAM);
+    if (!data) return NULL;
+    FILE *file = fopen(path, "rb");
+    const size_t read = file ? fread(data, 1, size, file) : 0U;
+    if (file) fclose(file);
+    if (read != size) {
+        heap_caps_free(data);
+        return NULL;
+    }
+    return data;
+}
+
+static void write_card(const char *theme, const char *path, const uint8_t *data,
+                       size_t size)
+{
+    char directory[96];
+    snprintf(directory, sizeof(directory), "%s/themes", SIDE_SD_MOUNT_POINT);
+    mkdir(directory, 0775);
+    snprintf(directory, sizeof(directory), "%s/themes/%s", SIDE_SD_MOUNT_POINT,
+             theme);
+    if (mkdir(directory, 0775) != 0 && errno != EEXIST) return; /* no card */
+    FILE *file = fopen(path, "wb");
+    if (!file) return;
+    const bool ok = fwrite(data, 1, size, file) == size;
+    fclose(file);
+    if (!ok) remove(path);
+    else ESP_LOGI(TAG, "Saved %s to the SD card", path);
+}
+
+static uint8_t *download(const char *theme, const char *name, size_t size)
+{
+    if (!cluster_wireless_ready()) return NULL;
+    char url[160];
+    snprintf(url, sizeof(url), "http://" CLUSTER_OTA_SERVER
+             "/api/theme/file?theme=%s&name=%s", theme, name);
+    const esp_http_client_config_t config = {.url = url, .timeout_ms = 10000};
+    esp_http_client_handle_t client = esp_http_client_init(&config);
+    if (!client) return NULL;
+    uint8_t *data = NULL;
+    if (esp_http_client_open(client, 0) == ESP_OK &&
+        esp_http_client_fetch_headers(client) >= 0 &&
+        esp_http_client_get_status_code(client) == 200) {
+        data = heap_caps_malloc(size, MALLOC_CAP_SPIRAM);
+        size_t total = 0U;
+        while (data && total < size) {
+            const int read = esp_http_client_read(client, (char *)data + total,
+                                                  (int)(size - total));
+            if (read <= 0) break;
+            total += (size_t)read;
+        }
+        if (data && total != size) {
+            ESP_LOGW(TAG, "%s/%s: got %u of %u bytes", theme, name,
+                     (unsigned)total, (unsigned)size);
+            heap_caps_free(data);
+            data = NULL;
+        }
+    }
+    esp_http_client_close(client);
+    esp_http_client_cleanup(client);
+    return data;
+}
+
+uint8_t *side_link_theme_file(const char *theme, const char *name, size_t size)
+{
+    char path[128];
+    snprintf(path, sizeof(path), "%s/themes/%s/%s", SIDE_SD_MOUNT_POINT, theme,
+             name);
+    uint8_t *data = read_card(path, size);
+    if (data) return data;
+    data = download(theme, name, size);
+    if (data) {
+        ESP_LOGI(TAG, "Downloaded %s/%s from the P4", theme, name);
+        write_card(theme, path, data, size);
+    }
+    return data;
 }

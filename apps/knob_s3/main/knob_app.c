@@ -99,7 +99,7 @@ typedef struct {
     const uint8_t *start;
     const uint8_t *end;
 } asset_t;
-typedef asset_t themed_asset_t[CLUSTER_THEME_COUNT];
+typedef asset_t themed_asset_t[CLUSTER_THEME_BUILTIN_COUNT];
 
 typedef enum {
     PAGE_MAIN,

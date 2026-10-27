@@ -106,6 +106,15 @@ void pressure_page_set_offline(bool offline);
  * returns to live pressures. */
 void pressure_page_set_sweep(float level);
 
+/* ---- Civic EX (SD theme) --------------------------------------------------- */
+
+/* Speedometer on the left display, fuel and temperature on the right. */
+lv_obj_t *civic_page_create(cluster_display_target_t display);
+/* The face file this display loads from sd_themes/civic_ex/. */
+const char *civic_page_face_name(void);
+void civic_page_set_face(const uint8_t *pixels);
+void civic_page_update(const cluster_vehicle_fast_t *vehicle);
+
 /* ---- Climate ------------------------------------------------------------- */
 
 /* Touch controller: temperature, fan and mode. */

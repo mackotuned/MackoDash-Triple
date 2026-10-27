@@ -26,6 +26,15 @@ SIDE = ROOT / "components" / "side_pages" / "assets"
 SPEEDO = ROOT / "components" / "side_display" / "assets"
 KNOB = ROOT / "apps" / "knob_s3" / "main" / "assets" / "rgb565z"
 CENTER = ROOT / "apps" / "center_p4" / "main" / "assets" / "themes"
+SD_THEMES = ROOT / "sd_themes"
+
+# Themes that live on the SD cards: source art -> the file each board loads.
+# Files are raw little-endian RGB565 (dithered), pushed with tools/theme_push.py.
+SD_THEME_FILES = {
+    "civic_ex": [("tach_800.png", "tach_800.rgb565", (800, 800)),
+                 ("speedo_480.png", "speedo_480.rgb565", (480, 480)),
+                 ("fueltemp_480.png", "fueltemp_480.rgb565", (480, 480))],
+}
 
 BAYER8 = (
     (0, 32, 8, 40, 2, 34, 10, 42), (48, 16, 56, 24, 50, 18, 58, 26),
@@ -88,7 +97,19 @@ def copy_png(source: Path, destination: Path) -> None:
     shutil.copy2(source, destination)
 
 
+def export_sd_theme(theme: str) -> None:
+    source = THEMES / theme
+    target = SD_THEMES / theme
+    target.mkdir(parents=True, exist_ok=True)
+    for art, name, size in SD_THEME_FILES[theme]:
+        (target / name).write_bytes(dithered_rgb565(source / art, size=size))
+    print(f"{theme}: {len(SD_THEME_FILES[theme])} SD files in {target.relative_to(ROOT)}")
+
+
 def export_theme(theme: str) -> None:
+    if theme in SD_THEME_FILES:
+        export_sd_theme(theme)
+        return
     source = THEMES / theme
     prefix = "" if theme == "classic" else f"{theme}_"
     screen = (480, 480)
