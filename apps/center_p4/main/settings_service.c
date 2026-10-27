@@ -122,9 +122,11 @@ static bool record_load(const uint8_t *blob, size_t size,
     const size_t settings_size = header.settings_size;
     const bool current = header.schema_version == CLUSTER_SETTINGS_SCHEMA_VERSION &&
                          settings_size == sizeof(cluster_settings_t);
+    /* A field added in struct padding leaves the size unchanged, so a
+     * previous record may be as large as the current struct. */
     const bool previous =
         header.schema_version == CLUSTER_SETTINGS_SCHEMA_PREVIOUS_VERSION &&
-        settings_size < sizeof(cluster_settings_t);
+        settings_size <= sizeof(cluster_settings_t);
     if (header.magic != SETTINGS_RECORD_MAGIC || (!current && !previous) ||
         size != header_size + settings_size + sizeof(uint32_t)) {
         return false;
@@ -136,6 +138,12 @@ static bool record_load(const uint8_t *blob, size_t size,
     }
     cluster_settings_set_defaults(settings);
     memcpy(settings, blob + header_size, settings_size);
+    if (header.schema_version == 6U) {
+        /* side_boost (schema 7) sits in what was schema 6's struct padding. */
+        cluster_settings_t defaults;
+        cluster_settings_set_defaults(&defaults);
+        settings->screen_layout.side_boost = defaults.screen_layout.side_boost;
+    }
     *version = header.schema_version;
     return true;
 }
