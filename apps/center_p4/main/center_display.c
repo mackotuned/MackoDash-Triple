@@ -30,6 +30,11 @@ extern const uint8_t graphite_tach_face_png_start[]
     asm("_binary_graphite_tach_ek_800_png_start");
 extern const uint8_t graphite_tach_face_png_end[]
     asm("_binary_graphite_tach_ek_800_png_end");
+extern const uint8_t boot_logo_png_start[] asm("_binary_boot_logo_png_start");
+extern const uint8_t boot_logo_png_end[] asm("_binary_boot_logo_png_end");
+#define BOOT_LOGO_WIDTH 640U
+#define BOOT_LOGO_HEIGHT 265U
+#define BOOT_FADE_MS 250U
 
 #define RPM_GLOW_LAYER_COUNT 3U
 #define RPM_SCALE_MAX 9000U
@@ -79,6 +84,12 @@ static struct {
 } tach;
 
 static atomic_bool display_ready = ATOMIC_VAR_INIT(false);
+static atomic_bool first_frame_shown = ATOMIC_VAR_INIT(false);
+/* Boot phase requested by center_link; acted on in the LVGL task. */
+static atomic_int boot_phase = ATOMIC_VAR_INIT(CLUSTER_BOOT_WAIT);
+static lv_obj_t *boot_cover;
+static lv_obj_t *boot_logo;
+static lv_image_dsc_t boot_logo_image;
 static atomic_bool startup_sweep_started = ATOMIC_VAR_INIT(false);
 static atomic_bool startup_sweep_finished = ATOMIC_VAR_INIT(false);
 static atomic_bool settings_pending = ATOMIC_VAR_INIT(false);
@@ -313,24 +324,66 @@ static void startup_sweep_complete(lv_anim_t *animation)
     atomic_store_explicit(&startup_sweep_finished, true, memory_order_release);
 }
 
-/* The backlight comes on with the first rendered frame, then the needle
- * sweeps to the limiter and back before live data takes over. */
+static void start_sweep(void)
+{
+    if (atomic_exchange_explicit(&startup_sweep_started, true,
+                                 memory_order_acq_rel)) {
+        return;
+    }
+    ESP_LOGI(TAG, "Boot screen done; starting tach sweep");
+    lv_anim_t animation;
+    lv_anim_init(&animation);
+    lv_anim_set_exec_cb(&animation, startup_sweep_value);
+    lv_anim_set_values(&animation, 0, RPM_SCALE_MAX);
+    lv_anim_set_duration(&animation, 900);
+    lv_anim_set_reverse_duration(&animation, 700);
+    lv_anim_set_path_cb(&animation, lv_anim_path_ease_in_out);
+    lv_anim_set_completed_cb(&animation, startup_sweep_complete);
+    lv_anim_start(&animation);
+}
+
+static void cover_opacity(void *cover, int32_t opacity)
+{
+    lv_obj_set_style_opa(cover, (lv_opa_t)opacity, LV_PART_MAIN);
+}
+
+static void boot_cover_faded(lv_anim_t *animation)
+{
+    (void)animation;
+    lv_obj_set_hidden(boot_cover, true);
+}
+
+/* Follows the boot phase center_link drives: black while the sides catch
+ * up, the logo for SHOW, then a quick fade into the tach sweep. */
+static void boot_frame(lv_timer_t *timer)
+{
+    const int phase = atomic_load_explicit(&boot_phase, memory_order_acquire);
+    if (phase == CLUSTER_BOOT_SHOW && lv_obj_is_hidden(boot_logo)) {
+        lv_obj_set_hidden(boot_logo, false);
+        lv_obj_fade_in(boot_logo, BOOT_FADE_MS, 0);
+    } else if (phase == CLUSTER_BOOT_SWEEP) {
+        lv_anim_t fade;
+        lv_anim_init(&fade);
+        lv_anim_set_var(&fade, boot_cover);
+        lv_anim_set_values(&fade, LV_OPA_COVER, LV_OPA_TRANSP);
+        lv_anim_set_duration(&fade, BOOT_FADE_MS);
+        lv_anim_set_exec_cb(&fade, cover_opacity);
+        lv_anim_set_completed_cb(&fade, boot_cover_faded);
+        lv_anim_start(&fade);
+        start_sweep();
+        lv_timer_delete(timer);
+    }
+}
+
+/* The backlight comes on with the first rendered frame (the boot cover is
+ * black); the sweep waits for the synchronized boot screen. */
 static void refresh_complete(lv_event_t *event)
 {
     (void)event;
-    if (!atomic_exchange_explicit(&startup_sweep_started, true,
+    if (!atomic_exchange_explicit(&first_frame_shown, true,
                                   memory_order_acq_rel)) {
         ESP_ERROR_CHECK_WITHOUT_ABORT(bsp_display_backlight_on());
-        ESP_LOGI(TAG, "First frame ready; starting tach sweep");
-        lv_anim_t animation;
-        lv_anim_init(&animation);
-        lv_anim_set_exec_cb(&animation, startup_sweep_value);
-        lv_anim_set_values(&animation, 0, RPM_SCALE_MAX);
-        lv_anim_set_duration(&animation, 900);
-        lv_anim_set_reverse_duration(&animation, 700);
-        lv_anim_set_path_cb(&animation, lv_anim_path_ease_in_out);
-        lv_anim_set_completed_cb(&animation, startup_sweep_complete);
-        lv_anim_start(&animation);
+        ESP_LOGI(TAG, "First frame ready; waiting for the boot screen");
     } else if (atomic_load_explicit(&startup_sweep_finished,
                                     memory_order_acquire) &&
                !atomic_exchange_explicit(&display_ready, true,
@@ -473,6 +526,16 @@ void center_display_start(void)
     ESP_ERROR_CHECK(esp_lv_decoder_init(&image_decoder));
     ESP_ERROR_CHECK(bsp_display_lock(UINT32_MAX));
     dial_create(lv_screen_active());
+    boot_cover = center_ui_panel_create(lv_layer_top(), 0x000000);
+    lv_obj_set_hidden(boot_cover, false);
+    center_ui_png_init(&boot_logo_image, boot_logo_png_start, boot_logo_png_end,
+                       BOOT_LOGO_WIDTH, BOOT_LOGO_HEIGHT);
+    center_ui_flatten_to_rgb565(&boot_logo_image);
+    boot_logo = lv_image_create(boot_cover);
+    lv_image_set_src(boot_logo, &boot_logo_image);
+    lv_obj_center(boot_logo);
+    lv_obj_set_hidden(boot_logo, true);
+    lv_timer_create(boot_frame, 30, NULL);
     lv_timer_create(status_update, STATUS_PERIOD_MS, NULL);
     lv_timer_create(needle_frame, NEEDLE_FRAME_PERIOD_MS, NULL);
     lv_display_add_event_cb(lv_display_get_default(), refresh_complete,
@@ -497,6 +560,16 @@ void center_display_show_view(cluster_display_view_t view)
                           memory_order_release);
     atomic_store_explicit(&climate_view_open, view == CLUSTER_VIEW_CLIMATE,
                           memory_order_release);
+}
+
+bool center_display_first_frame(void)
+{
+    return atomic_load_explicit(&first_frame_shown, memory_order_acquire);
+}
+
+void center_display_boot(cluster_boot_phase_t phase)
+{
+    atomic_store_explicit(&boot_phase, (int)phase, memory_order_release);
 }
 
 void center_display_close_logs(void)

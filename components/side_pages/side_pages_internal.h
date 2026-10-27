@@ -102,6 +102,9 @@ void air_page_leave(void);
 void pressure_page_create(lv_obj_t *screen, const side_air_backend_t *backend);
 void pressure_page_apply_settings(const cluster_left_settings_t *settings);
 void pressure_page_set_offline(bool offline);
+/* Boot sweep: shows every gauge at level (0-1) of full scale; negative
+ * returns to live pressures. */
+void pressure_page_set_sweep(float level);
 
 /* ---- Climate ------------------------------------------------------------- */
 

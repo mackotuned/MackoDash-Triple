@@ -54,6 +54,7 @@ typedef enum {
     CLUSTER_MSG_CLIMATE_COMMAND = 0x0B,
     CLUSTER_MSG_CLIMATE_STATE = 0x0C,
     CLUSTER_MSG_OTA_OFFER = 0x0D,
+    CLUSTER_MSG_BOOT = 0x0E, /* P4 to sides: one byte, cluster_boot_phase_t */
 } cluster_message_type_t;
 
 /* Boards that can be updated over the air. */
@@ -235,6 +236,16 @@ typedef struct {
     uint8_t pressure_style; /* cluster_pressure_style_t */
     uint8_t side_boost;     /* 0-100: tone lift on the side displays */
 } cluster_left_settings_t;
+
+/* Synchronized start-up, driven by the P4: the sides stay dark until SHOW,
+ * all three show their boot screen for five seconds, then SWEEP fades them
+ * out into a gauge sweep before live data. */
+#define CLUSTER_BOOT_PAYLOAD_SIZE 1U
+typedef enum {
+    CLUSTER_BOOT_WAIT = 0, /* the P4 is still starting: stay dark */
+    CLUSTER_BOOT_SHOW = 1,
+    CLUSTER_BOOT_SWEEP = 2,
+} cluster_boot_phase_t;
 
 /* Layouts for the side displays' Pressure page. */
 typedef enum {

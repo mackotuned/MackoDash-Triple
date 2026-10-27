@@ -137,6 +137,11 @@ static void handle_message(const cluster_frame_view_t *view)
     case CLUSTER_MSG_CLIMATE_STATE:
         side_link_store_climate(view);
         break;
+    case CLUSTER_MSG_BOOT:
+        if (view->payload_size == CLUSTER_BOOT_PAYLOAD_SIZE) {
+            side_pages_boot((cluster_boot_phase_t)view->payload[0]);
+        }
+        break;
     case CLUSTER_MSG_OTA_OFFER: {
         /* Climate node updates come through here: the node joins the
          * network just long enough to download its image. */

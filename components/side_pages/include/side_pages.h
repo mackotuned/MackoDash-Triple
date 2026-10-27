@@ -77,6 +77,8 @@ cluster_display_view_t side_pages_current_view(void);
 void side_pages_set_center_online(bool online);
 void side_pages_apply_settings(const cluster_left_settings_t *settings);
 void side_pages_update_vehicle(const cluster_vehicle_fast_t *vehicle);
+/* A CLUSTER_MSG_BOOT phase from the P4 (synchronized boot screen). */
+void side_pages_boot(cluster_boot_phase_t phase);
 /* Covers every page with a black firmware-update screen showing percent
  * (0-100); -1 removes it. Takes the LVGL lock. */
 void side_pages_show_update(int percent);

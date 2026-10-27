@@ -62,6 +62,7 @@ static const side_palette_t *palette;
 static lv_obj_t *page_screen;
 static lv_obj_t *offline_ring;
 static uint8_t style = CLUSTER_PRESSURE_STYLE_QUAD;
+static float sweep_level = -1.0f;
 
 static lv_obj_t *layer_create(lv_obj_t *screen)
 {
@@ -376,7 +377,7 @@ static void render(const side_air_state_t *state)
 static void pressure_page_update(lv_timer_t *timer)
 {
     (void)timer;
-    if (lv_screen_active() != page_screen) return;
+    if (lv_screen_active() != page_screen || sweep_level >= 0.0f) return;
     side_air_state_t state;
     backend->get_state(&state);
     render(&state);
@@ -423,6 +424,18 @@ void pressure_page_apply_settings(const cluster_left_settings_t *settings)
     lv_obj_set_style_border_color(offline_ring,
                                   lv_color_hex(settings->offline_rgb),
                                   LV_PART_MAIN);
+}
+
+void pressure_page_set_sweep(float level)
+{
+    sweep_level = level;
+    if (level < 0.0f || lv_screen_active() != page_screen) return;
+    side_air_state_t state = {.connected = true, .pressure_valid = true};
+    for (size_t index = 0; index < CORNER_COUNT; ++index) {
+        state.psi[index] = (uint16_t)(level * CORNER_FULL_PSI);
+    }
+    state.psi[SIDE_AIR_TANK] = (uint16_t)(level * TANK_FULL_PSI);
+    render(&state);
 }
 
 void pressure_page_set_offline(bool offline)

@@ -9,6 +9,9 @@ void center_link_start(void);
  * climate node is offline. Safe from any task. */
 bool center_link_get_climate(cluster_climate_command_t *target);
 
+/* Runs the synchronized boot screen; call from the main loop. */
+void center_link_boot_tick(void);
+
 /* Periodic broadcasts from the main loop. They are dropped quietly while the
  * wireless link is down. */
 void center_link_send_vehicle(const cluster_vehicle_fast_t *vehicle);

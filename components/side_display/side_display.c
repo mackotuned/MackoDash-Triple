@@ -162,7 +162,7 @@ static esp_err_t backlight_start(void)
         .channel = LEDC_CHANNEL_0,
         .intr_type = LEDC_INTR_DISABLE,
         .timer_sel = LEDC_TIMER_0,
-        .duty = 7781,
+        .duty = 0, /* dark until the synchronized boot screen */
         .hpoint = 0,
     };
 

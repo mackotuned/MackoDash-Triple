@@ -169,6 +169,7 @@ void app_main(void)
                 &vehicle, simulation_enabled || diagnostics.live_data);
             center_link_send_vehicle(&wireless);
         }
+        center_link_boot_tick();
         if (now_ms - last_status_ms >= STATUS_PERIOD_MS) {
             last_status_ms = now_ms;
             center_link_send_status();

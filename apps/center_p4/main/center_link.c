@@ -27,6 +27,19 @@ static cluster_display_view_t display_views[CLUSTER_DISPLAY_COUNT] = {
     [CLUSTER_DISPLAY_RIGHT] = CLUSTER_VIEW_DATA,
 };
 static cluster_display_view_t saved_right_view = CLUSTER_VIEW_DATA;
+
+/* Synchronized start-up: the P4 holds everyone dark until both sides have
+ * checked in (or BOOT_SIDE_WAIT_MS passed), shows the boot screens for
+ * BOOT_SHOW_MS, then fades all three into their gauge sweep. */
+#define BOOT_SIDE_WAIT_MS 8000LL
+#define BOOT_SHOW_MS 5000LL
+#define BOOT_SWEEP_MS 2000LL
+#define BOOT_SEND_PERIOD_MS 200LL
+static atomic_uint_fast8_t sides_seen = ATOMIC_VAR_INIT(0U);
+static int boot_phase = CLUSTER_BOOT_WAIT;
+static bool boot_finished;
+static int64_t boot_phase_us;
+static int64_t boot_sent_us;
 static bool knob_air_view_open;
 static cluster_display_view_t saved_climate_right_view = CLUSTER_VIEW_DATA;
 static bool knob_climate_view_open;
@@ -408,6 +421,8 @@ static void receive_task(void *argument)
                 display_mode_supported(mode.target, mode.view)) {
                 display_views[mode.target] = mode.view;
                 update_center_view();
+                atomic_fetch_or_explicit(&sides_seen, 1U << mode.target,
+                                         memory_order_acq_rel);
             }
         } else if (view.type == CLUSTER_MSG_AIR_RIDE_COMMAND) {
             /* Touch controls on the left display; the right display owns the
@@ -419,6 +434,43 @@ static void receive_task(void *argument)
                 air_link_web_command(command.code, NULL);
             }
         }
+    }
+}
+
+void center_link_boot_tick(void)
+{
+    if (boot_finished) return;
+    const int64_t now = esp_timer_get_time();
+    if (boot_phase_us == 0) boot_phase_us = now;
+    const int64_t elapsed_ms = (now - boot_phase_us) / 1000;
+    const uint8_t both = (1U << CLUSTER_DISPLAY_LEFT) |
+                         (1U << CLUSTER_DISPLAY_RIGHT);
+    if (boot_phase == CLUSTER_BOOT_WAIT && center_display_first_frame() &&
+        ((atomic_load_explicit(&sides_seen, memory_order_acquire) & both) ==
+             both ||
+         elapsed_ms >= BOOT_SIDE_WAIT_MS)) {
+        boot_phase = CLUSTER_BOOT_SHOW;
+        boot_phase_us = now;
+        boot_sent_us = 0;
+        center_display_boot(CLUSTER_BOOT_SHOW);
+    } else if (boot_phase == CLUSTER_BOOT_SHOW && elapsed_ms >= BOOT_SHOW_MS) {
+        boot_phase = CLUSTER_BOOT_SWEEP;
+        boot_phase_us = now;
+        boot_sent_us = 0;
+        center_display_boot(CLUSTER_BOOT_SWEEP);
+    } else if (boot_phase == CLUSTER_BOOT_SWEEP &&
+               elapsed_ms >= BOOT_SWEEP_MS) {
+        boot_finished = true;
+        return;
+    }
+    /* Repeated: broadcasts can be lost, and the sides act idempotently. */
+    if (cluster_wireless_ready() &&
+        now - boot_sent_us >= BOOT_SEND_PERIOD_MS * 1000LL) {
+        boot_sent_us = now;
+        const uint8_t payload = (uint8_t)boot_phase;
+        ESP_ERROR_CHECK_WITHOUT_ABORT(cluster_wireless_send_message(
+            CLUSTER_WIRELESS_ROLE_SIDES, CLUSTER_MSG_BOOT, &payload,
+            CLUSTER_BOOT_PAYLOAD_SIZE));
     }
 }
 

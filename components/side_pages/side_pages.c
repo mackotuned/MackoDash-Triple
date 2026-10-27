@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "esp_check.h"
+#include "esp_timer.h"
 #include "settings_schema.h"
 #include "side_display.h"
 #include "side_image.h"
@@ -68,6 +69,36 @@ static struct {
     lv_obj_t *ring;
     lv_obj_t *percent;
 } update_screen;
+
+/* ---- Synchronized boot ----------------------------------------------------
+ * The panel stays dark (backlight off) until the P4 says SHOW, so all three
+ * screens light together; SWEEP fades the boot screen into a gauge sweep.
+ * Fallbacks: alone after BOOT_ALONE_MS with no P4, and straight to live
+ * data when the P4 is already running (this display restarted). */
+#define BOOT_ALONE_MS 12000LL
+#define BOOT_LATE_MS 2000LL
+#define BOOT_SHOW_MS 5000LL
+#define BOOT_SHOW_TIMEOUT_MS 7000LL
+#define BOOT_SWEEP_UP_MS 900LL
+#define BOOT_SWEEP_DOWN_MS 700LL
+#define BOOT_FADE_MS 250U
+
+typedef enum { BOOT_DARK, BOOT_SHOWING, BOOT_SWEEPING, BOOT_DONE } boot_state_t;
+
+static boot_state_t boot_state = BOOT_DARK;
+static int64_t boot_state_us;
+static bool boot_alone;
+static lv_obj_t *boot_cover;
+static lv_timer_t *boot_timer;
+static atomic_int boot_request = ATOMIC_VAR_INIT(-1);
+static atomic_bool boot_message_seen = ATOMIC_VAR_INIT(false);
+static atomic_int_fast64_t center_first_seen_us = ATOMIC_VAR_INIT(0);
+static atomic_bool panel_lit = ATOMIC_VAR_INIT(false);
+static atomic_bool boot_done = ATOMIC_VAR_INIT(false);
+static atomic_uint_fast8_t wanted_brightness = ATOMIC_VAR_INIT(95U);
+
+static void boot_cover_create(void);
+static void boot_tick(lv_timer_t *timer);
 
 bool side_pages_center_online(void)
 {
@@ -210,6 +241,161 @@ void side_pages_create(lv_obj_t *screen, void *context)
     page = first;
     if (first == PAGE_AIR_RIDE) air_page_enter();
     if (first != PAGE_DATA) lv_screen_load(screens[first]);
+
+    boot_cover_create();
+    boot_state_us = esp_timer_get_time();
+    boot_timer = lv_timer_create(boot_tick, 20, NULL);
+}
+
+static void boot_cover_create(void)
+{
+    boot_cover = lv_obj_create(lv_layer_top());
+    lv_obj_remove_style_all(boot_cover);
+    lv_obj_set_size(boot_cover, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_style_bg_color(boot_cover, lv_color_black(), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(boot_cover, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_scrollable(boot_cover, false);
+    /* A white line running into a red one, like the logo's underline. */
+    static const struct {
+        int32_t x, width;
+        uint32_t color;
+    } strokes[] = {{90, 212, 0xECECE7U}, {306, 84, 0xE81E1EU}};
+    for (size_t index = 0; index < sizeof(strokes) / sizeof(strokes[0]);
+         ++index) {
+        lv_obj_t *line = lv_obj_create(boot_cover);
+        lv_obj_remove_style_all(line);
+        lv_obj_set_pos(line, strokes[index].x, 238);
+        lv_obj_set_size(line, strokes[index].width, 4);
+        lv_obj_set_style_radius(line, 2, LV_PART_MAIN);
+        lv_obj_set_style_bg_color(line, lv_color_hex(strokes[index].color),
+                                  LV_PART_MAIN);
+        lv_obj_set_style_bg_opa(line, LV_OPA_COVER, LV_PART_MAIN);
+    }
+}
+
+static void light_panel(void)
+{
+    atomic_store_explicit(&panel_lit, true, memory_order_release);
+    ESP_ERROR_CHECK_WITHOUT_ABORT(side_display_set_brightness(
+        (uint8_t)atomic_load_explicit(&wanted_brightness,
+                                      memory_order_acquire)));
+}
+
+static void cover_opacity(void *cover, int32_t opacity)
+{
+    lv_obj_set_style_opa(cover, (lv_opa_t)opacity, LV_PART_MAIN);
+}
+
+static void cover_faded(lv_anim_t *animation)
+{
+    (void)animation;
+    lv_obj_set_hidden(boot_cover, true);
+}
+
+/* Made-up values for the sweep, fed to the pages that only display data
+ * (never to Peaks or Timer, which would record them). */
+static void sweep_feed(float level)
+{
+    const cluster_vehicle_fast_t vehicle = {
+        .rpm = (uint16_t)(level * 9000.0f),
+        .speed_tenths_kph = (uint16_t)(level * 2575.0f),
+        .boost_tenths_kpa = (int16_t)(level * 2000.0f),
+        .coolant_tenths_c = (int16_t)(level * 1300.0f),
+        .intake_tenths_c = (int16_t)(level * 600.0f),
+        .afr_thousandths = (uint16_t)(10000.0f + level * 8000.0f),
+        .battery_mv = (uint16_t)(11000.0f + level * 4000.0f),
+        .throttle_tenths_percent = (uint16_t)(level * 1000.0f),
+        .fuel_level_tenths_percent = (uint16_t)(level * 1000.0f),
+        .valid_channels = (1UL << VEHICLE_DATA_COUNT) - 1UL,
+    };
+    side_speedometer_update(vehicle.speed_tenths_kph, true);
+    data_pages[PAGE_DATA]->update(&vehicle);
+    data_pages[PAGE_GAUGES]->update(&vehicle);
+    pressure_page_set_sweep(level);
+}
+
+static void boot_enter(boot_state_t state, int64_t now)
+{
+    boot_state = state;
+    boot_state_us = now;
+    if (state == BOOT_SHOWING) {
+        light_panel();
+    } else if (state == BOOT_SWEEPING) {
+        lv_anim_t fade;
+        lv_anim_init(&fade);
+        lv_anim_set_var(&fade, boot_cover);
+        lv_anim_set_values(&fade, LV_OPA_COVER, LV_OPA_TRANSP);
+        lv_anim_set_duration(&fade, BOOT_FADE_MS);
+        lv_anim_set_exec_cb(&fade, cover_opacity);
+        lv_anim_set_completed_cb(&fade, cover_faded);
+        lv_anim_start(&fade);
+    } else if (state == BOOT_DONE) {
+        lv_obj_set_hidden(boot_cover, true);
+        pressure_page_set_sweep(-1.0f);
+        if (!atomic_load_explicit(&panel_lit, memory_order_acquire)) {
+            light_panel();
+        }
+        atomic_store_explicit(&boot_done, true, memory_order_release);
+        lv_timer_delete(boot_timer);
+        boot_timer = NULL;
+    }
+}
+
+static void boot_tick(lv_timer_t *timer)
+{
+    (void)timer;
+    const int64_t now = esp_timer_get_time();
+    const int request = atomic_exchange_explicit(&boot_request, -1,
+                                                 memory_order_acq_rel);
+    const int64_t elapsed_ms = (now - boot_state_us) / 1000;
+    switch (boot_state) {
+    case BOOT_DARK: {
+        const int64_t seen = atomic_load_explicit(&center_first_seen_us,
+                                                  memory_order_acquire);
+        if (request == CLUSTER_BOOT_SHOW) {
+            boot_enter(BOOT_SHOWING, now);
+        } else if (request == CLUSTER_BOOT_SWEEP) {
+            light_panel();
+            boot_enter(BOOT_SWEEPING, now);
+        } else if (seen != 0 &&
+                   !atomic_load_explicit(&boot_message_seen,
+                                         memory_order_acquire) &&
+                   now - seen >= BOOT_LATE_MS * 1000LL) {
+            boot_enter(BOOT_DONE, now); /* the P4 finished booting long ago */
+        } else if (elapsed_ms >= BOOT_ALONE_MS) {
+            boot_alone = true;
+            boot_enter(BOOT_SHOWING, now);
+        }
+        break;
+    }
+    case BOOT_SHOWING:
+        if (request == CLUSTER_BOOT_SWEEP ||
+            elapsed_ms >= (boot_alone ? BOOT_SHOW_MS : BOOT_SHOW_TIMEOUT_MS)) {
+            boot_enter(BOOT_SWEEPING, now);
+        }
+        break;
+    case BOOT_SWEEPING:
+        if (elapsed_ms < BOOT_SWEEP_UP_MS) {
+            sweep_feed((float)elapsed_ms / (float)BOOT_SWEEP_UP_MS);
+        } else if (elapsed_ms < BOOT_SWEEP_UP_MS + BOOT_SWEEP_DOWN_MS) {
+            sweep_feed(1.0f - (float)(elapsed_ms - BOOT_SWEEP_UP_MS) /
+                                  (float)BOOT_SWEEP_DOWN_MS);
+        } else {
+            sweep_feed(0.0f);
+            boot_enter(BOOT_DONE, now);
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+void side_pages_boot(cluster_boot_phase_t phase)
+{
+    atomic_store_explicit(&boot_message_seen, true, memory_order_release);
+    if (phase == CLUSTER_BOOT_SHOW || phase == CLUSTER_BOOT_SWEEP) {
+        atomic_store_explicit(&boot_request, (int)phase, memory_order_release);
+    }
 }
 
 void side_pages_show_view(cluster_display_view_t view)
@@ -225,6 +411,11 @@ void side_pages_show_view(cluster_display_view_t view)
 void side_pages_set_center_online(bool online)
 {
     atomic_store_explicit(&center_online, online, memory_order_release);
+    int64_t never = 0;
+    if (online) {
+        atomic_compare_exchange_strong(&center_first_seen_us, &never,
+                                       esp_timer_get_time());
+    }
     if (side_display_lock(LOCK_TIMEOUT_MS) != ESP_OK) return;
     update_offline_locked();
     side_display_unlock();
@@ -232,9 +423,17 @@ void side_pages_set_center_online(bool online)
 
 void side_pages_apply_settings(const cluster_left_settings_t *settings)
 {
-    ESP_ERROR_CHECK_WITHOUT_ABORT(side_display_set_brightness(
-        config->display == CLUSTER_DISPLAY_RIGHT ? settings->right_brightness
-                                                 : settings->brightness));
+    atomic_store_explicit(&wanted_brightness,
+                          config->display == CLUSTER_DISPLAY_RIGHT
+                              ? settings->right_brightness
+                              : settings->brightness,
+                          memory_order_release);
+    /* The backlight stays off until the boot screen. */
+    if (atomic_load_explicit(&panel_lit, memory_order_acquire)) {
+        ESP_ERROR_CHECK_WITHOUT_ABORT(side_display_set_brightness(
+            (uint8_t)atomic_load_explicit(&wanted_brightness,
+                                          memory_order_acquire)));
+    }
     if (side_display_lock(LOCK_TIMEOUT_MS) != ESP_OK) return;
     const bool graphite = settings->theme == CLUSTER_THEME_GRAPHITE;
     if (side_image_set_boost(settings->side_boost)) {
@@ -319,6 +518,8 @@ void side_pages_show_update(int percent)
 
 void side_pages_update_vehicle(const cluster_vehicle_fast_t *vehicle)
 {
+    /* The boot sweep owns the gauges until it finishes. */
+    if (!atomic_load_explicit(&boot_done, memory_order_acquire)) return;
     side_speedometer_update(
         vehicle->speed_tenths_kph,
         vehicle_data_channel_valid(vehicle->valid_channels,
