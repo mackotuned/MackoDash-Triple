@@ -26,6 +26,8 @@ static cluster_display_view_t display_views[CLUSTER_DISPLAY_COUNT] = {
 static cluster_display_view_t saved_center_view = CLUSTER_VIEW_TACHOMETER;
 static cluster_display_view_t saved_right_view = CLUSTER_VIEW_AIR_RIDE;
 static bool knob_air_view_open;
+static cluster_display_view_t saved_climate_right_view = CLUSTER_VIEW_DATA;
+static bool knob_climate_view_open;
 
 /* Climate dial targets. Until the knob changes something, the P4 adopts the
  * targets the node reports so it never overrides the car on boot. */
@@ -101,6 +103,22 @@ static void set_knob_air_view(bool open)
             apply_display_mode(CLUSTER_DISPLAY_CENTER, saved_center_view));
         ESP_ERROR_CHECK_WITHOUT_ABORT(
             apply_display_mode(CLUSTER_DISPLAY_RIGHT, saved_right_view));
+    }
+}
+
+/* The knob's Climate menu shows Climate on the right display and restores
+ * its previous view when the menu closes. */
+static void set_knob_climate_view(bool open)
+{
+    if (open == knob_climate_view_open) return;
+    knob_climate_view_open = open;
+    if (open) {
+        saved_climate_right_view = display_views[CLUSTER_DISPLAY_RIGHT];
+        ESP_ERROR_CHECK_WITHOUT_ABORT(apply_display_mode(
+            CLUSTER_DISPLAY_RIGHT, CLUSTER_VIEW_CLIMATE));
+    } else {
+        ESP_ERROR_CHECK_WITHOUT_ABORT(apply_display_mode(
+            CLUSTER_DISPLAY_RIGHT, saved_climate_right_view));
     }
 }
 
@@ -310,6 +328,12 @@ static void handle_knob_command(const cluster_frame_view_t *view)
     case CLUSTER_KNOB_AIR_VIEW_SET:
         if (command.target == 0U && confirmed && boolean_value) {
             set_knob_air_view(command.value != 0);
+            return;
+        }
+        break;
+    case CLUSTER_KNOB_CLIMATE_VIEW_SET:
+        if (command.target == 0U && confirmed && boolean_value) {
+            set_knob_climate_view(command.value != 0);
             return;
         }
         break;

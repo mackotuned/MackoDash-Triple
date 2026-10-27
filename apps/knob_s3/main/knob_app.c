@@ -499,7 +499,16 @@ static void go_back(void)
     if (page == PAGE_AIR) {
         send_command(CLUSTER_KNOB_AIR_VIEW_SET, 0, 0,
                      CLUSTER_KNOB_COMMAND_CONFIRM);
+    } else if (page == PAGE_CLIMATE) {
+        send_command(CLUSTER_KNOB_CLIMATE_VIEW_SET, 0, 0,
+                     CLUSTER_KNOB_COMMAND_CONFIRM);
     }
+}
+
+static bool is_climate_page(page_t page)
+{
+    return page == PAGE_CLIMATE || page == PAGE_MODE ||
+           page == PAGE_FAN_ADJUST || page == PAGE_TEMP_ADJUST;
 }
 
 static void go_home(void)
@@ -507,6 +516,7 @@ static void go_home(void)
     xSemaphoreTake(state_mutex, portMAX_DELAY);
     const bool air_open = state.page == PAGE_AIR ||
                           state.page == PAGE_AIR_ADJUST;
+    const bool climate_open = is_climate_page(state.page);
     const bool adjusting = is_adjust_page(state.page);
     xSemaphoreGive(state_mutex);
     if (adjusting) cancel_adjust();
@@ -517,6 +527,9 @@ static void go_home(void)
     xSemaphoreGive(state_mutex);
     if (air_open) {
         send_command(CLUSTER_KNOB_AIR_VIEW_SET, 0, 0,
+                     CLUSTER_KNOB_COMMAND_CONFIRM);
+    } else if (climate_open) {
+        send_command(CLUSTER_KNOB_CLIMATE_VIEW_SET, 0, 0,
                      CLUSTER_KNOB_COMMAND_CONFIRM);
     }
 }
@@ -599,9 +612,8 @@ static void press_ui(void)
             value = 1;
             send = true;
         } else if (state.page == PAGE_CLIMATE) {
-            code = CLUSTER_KNOB_SCREEN_SET;
-            target = CLUSTER_DISPLAY_RIGHT;
-            value = CLUSTER_VIEW_CLIMATE;
+            code = CLUSTER_KNOB_CLIMATE_VIEW_SET;
+            value = 1;
             send = true;
         }
         break;
@@ -658,7 +670,12 @@ static void press_ui(void)
         } else if (state.selection == 2) {
             state.page = PAGE_MODE;
             state.selection = 0;
-        } else go_main_locked();
+        } else {
+            code = CLUSTER_KNOB_CLIMATE_VIEW_SET;
+            value = 0;
+            send = true;
+            go_main_locked();
+        }
         break;
     case PAGE_MODE:
         if (state.selection == 5) state.page = PAGE_CLIMATE;
@@ -1137,11 +1154,13 @@ static void ui_task(void *argument)
         const int64_t now = esp_timer_get_time();
         bool idle_adjust = false;
         bool close_air = false;
+        bool close_climate = false;
         xSemaphoreTake(state_mutex, portMAX_DELAY);
         if (now - state.last_activity_us >= IDLE_TIMEOUT_US) {
             idle_adjust = is_adjust_page(state.page);
             close_air = state.page == PAGE_AIR ||
                         state.page == PAGE_AIR_ADJUST;
+            close_climate = is_climate_page(state.page);
             if (!idle_adjust) go_main_locked();
             state.last_activity_us = now;
         }
@@ -1152,6 +1171,13 @@ static void ui_task(void *argument)
             go_main_locked();
             xSemaphoreGive(state_mutex);
             send_command(CLUSTER_KNOB_AIR_VIEW_SET, 0, 0,
+                         CLUSTER_KNOB_COMMAND_CONFIRM);
+        }
+        if (close_climate) {
+            xSemaphoreTake(state_mutex, portMAX_DELAY);
+            go_main_locked();
+            xSemaphoreGive(state_mutex);
+            send_command(CLUSTER_KNOB_CLIMATE_VIEW_SET, 0, 0,
                          CLUSTER_KNOB_COMMAND_CONFIRM);
         }
         render();

@@ -58,6 +58,24 @@ void center_ui_png_init(lv_image_dsc_t *descriptor, const uint8_t *start,
     };
 }
 
+/* Ordered dithering, matching tools/generate_theme_assets.py: without it
+ * the dark gradients in the artwork band at RGB565's 32/64 levels. */
+static const uint8_t BAYER8[8][8] = {
+    {0, 32, 8, 40, 2, 34, 10, 42}, {48, 16, 56, 24, 50, 18, 58, 26},
+    {12, 44, 4, 36, 14, 46, 6, 38}, {60, 28, 52, 20, 62, 30, 54, 22},
+    {3, 35, 11, 43, 1, 33, 9, 41}, {51, 19, 59, 27, 49, 17, 57, 25},
+    {15, 47, 7, 39, 13, 45, 5, 37}, {63, 31, 55, 23, 61, 29, 53, 21},
+};
+
+static inline uint32_t dither_level(uint32_t value, uint32_t levels,
+                                    uint32_t threshold)
+{
+    /* round(value * levels / 255 + (threshold + 0.5) / 64 - 0.5) */
+    const uint32_t level = (value * levels * 128U + (2U * threshold + 1U) * 255U) /
+                           (255U * 128U);
+    return level > levels ? levels : level;
+}
+
 /* The PNG decoder produces ARGB8888, which LVGL alpha-blends on every
  * redraw. RGB565 redraws are plain copies the PPA can do in hardware. */
 void center_ui_flatten_to_rgb565(lv_image_dsc_t *descriptor)
@@ -86,11 +104,14 @@ void center_ui_flatten_to_rgb565(lv_image_dsc_t *descriptor)
     for (uint32_t y = 0; y < height; ++y) {
         const uint8_t *source = decoded->data + y * decoded->header.stride;
         uint16_t *destination = (uint16_t *)(pixels + y * stride);
+        const uint8_t *thresholds = BAYER8[y & 7U];
         for (uint32_t x = 0; x < width; ++x, source += 4) {
             /* ARGB8888 is stored B, G, R, A. */
-            destination[x] = (uint16_t)(((source[2] & 0xF8U) << 8) |
-                                        ((source[1] & 0xFCU) << 3) |
-                                        (source[0] >> 3));
+            const uint32_t threshold = thresholds[x & 7U];
+            destination[x] = (uint16_t)(
+                (dither_level(source[2], 31U, threshold) << 11) |
+                (dither_level(source[1], 63U, threshold) << 5) |
+                dither_level(source[0], 31U, threshold));
         }
     }
     lv_image_decoder_close(&decoder);

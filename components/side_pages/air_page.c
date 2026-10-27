@@ -39,6 +39,8 @@ typedef struct {
 #define COMMAND_REPEAT_MS 150U
 #define AIR_OUT_HOLD_MS 2000U
 #define COLOR_OFFLINE 0xFF4D3DU
+/* A touch that travels further than this is a swipe, not a tap. */
+#define TAP_SLOP_PX 16
 
 /* Indices into the pressed-button highlight images. */
 enum {
@@ -259,9 +261,28 @@ static void command_swipe_event(lv_event_t *event)
     step_target(code == LV_EVENT_GESTURE_LEFT);
 }
 
+/* Opening the overlay also opens Air Ride on the center screen, so only a
+ * deliberate tap counts: no swipe, little movement, and this page fully on
+ * screen (a swipe that started here must not reopen it on release). */
 static void open_overlay_event(lv_event_t *event)
 {
-    if (lv_event_get_code(event) != LV_EVENT_CLICKED) return;
+    static lv_point_t pressed_at;
+    lv_indev_t *indev = lv_indev_active();
+    const lv_event_code_t code = lv_event_get_code(event);
+    if (!indev) return;
+    if (code == LV_EVENT_PRESSED) {
+        lv_indev_get_point(indev, &pressed_at);
+        return;
+    }
+    if (code != LV_EVENT_CLICKED) return;
+    lv_point_t released_at;
+    lv_indev_get_point(indev, &released_at);
+    if (lv_screen_active() != air_screen ||
+        lv_indev_get_gesture_dir(indev) != LV_DIR_NONE ||
+        LV_ABS(released_at.x - pressed_at.x) > TAP_SLOP_PX ||
+        LV_ABS(released_at.y - pressed_at.y) > TAP_SLOP_PX) {
+        return;
+    }
     select_target((size_t)(uintptr_t)lv_event_get_user_data(event));
     atomic_store_explicit(&adjustment_open, true, memory_order_release);
     lv_obj_set_hidden(command_overlay, false);
@@ -486,7 +507,7 @@ void air_page_create(lv_obj_t *screen, const side_air_backend_t *air_backend)
         const lv_area_t *area = &hit_areas[index];
         touch_zone_create(screen, area->x1, area->y1, lv_area_get_width(area),
                           lv_area_get_height(area), open_overlay_event,
-                          LV_EVENT_CLICKED, (void *)(uintptr_t)index);
+                          LV_EVENT_ALL, (void *)(uintptr_t)index);
     }
 
     offline_border = lv_obj_create(screen);
