@@ -21,6 +21,12 @@ extern "C" {
 /* "center", "left", "right", "knob" or "climate". */
 const char *cluster_ota_target_name(cluster_ota_target_t target);
 
+/* Called from the update task with 0-100 while an update runs, and with -1
+ * when it fails and the normal screen should come back. Boards use it to
+ * cover their screen; on success the board restarts at 100. */
+typedef void (*cluster_ota_progress_t)(int percent);
+void cluster_ota_set_progress_handler(cluster_ota_progress_t handler);
+
 /* Downloads and installs the staged image in a background task, reporting
  * progress to the P4, then restarts. The image must be built from the same
  * project as the running firmware. Returns ESP_ERR_INVALID_STATE while an

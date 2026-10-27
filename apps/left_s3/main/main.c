@@ -160,6 +160,7 @@ void app_main(void)
     ESP_LOGI(TAG, "Cluster protocol self-test: %s",
              cluster_protocol_self_test() ? "PASS" : "FAIL");
 
+    cluster_ota_set_progress_handler(side_pages_show_update);
     ESP_ERROR_CHECK(side_display_start(side_pages_create,
                                        (void *)&pages_config, true));
 

@@ -17,6 +17,17 @@
 
 static const char *TAG = "cluster_ota";
 static atomic_bool update_running = ATOMIC_VAR_INIT(false);
+static cluster_ota_progress_t progress_handler;
+
+void cluster_ota_set_progress_handler(cluster_ota_progress_t handler)
+{
+    progress_handler = handler;
+}
+
+static void show_progress(int percent)
+{
+    if (progress_handler) progress_handler(percent);
+}
 
 const char *cluster_ota_target_name(cluster_ota_target_t target)
 {
@@ -65,6 +76,7 @@ static esp_err_t install(cluster_ota_target_t self)
     };
     const esp_https_ota_config_t config = {.http_config = &http};
     esp_https_ota_handle_t handle = NULL;
+    show_progress(0);
     esp_err_t error = esp_https_ota_begin(&config, &handle);
     if (error != ESP_OK) {
         cluster_ota_report(self, "error", 0, "image download failed");
@@ -87,11 +99,16 @@ static esp_err_t install(cluster_ota_target_t self)
 
     const int size = esp_https_ota_get_image_size(handle);
     int next_report = REPORT_STEP_PERCENT;
+    int shown = 0;
     while ((error = esp_https_ota_perform(handle)) ==
            ESP_ERR_HTTPS_OTA_IN_PROGRESS) {
         const int percent = size > 0
             ? (int)((int64_t)esp_https_ota_get_image_len_read(handle) * 100 / size)
             : 0;
+        if (percent != shown) {
+            show_progress(percent);
+            shown = percent;
+        }
         if (percent >= next_report) {
             cluster_ota_report(self, "downloading", percent, "");
             next_report = percent + REPORT_STEP_PERCENT;
@@ -104,6 +121,7 @@ static esp_err_t install(cluster_ota_target_t self)
     }
 
     /* Finishing verifies the image's SHA-256 and selects it for boot. */
+    show_progress(100);
     cluster_ota_report(self, "installing", 100, "");
     error = esp_https_ota_finish(handle);
     if (error != ESP_OK) {
@@ -125,6 +143,7 @@ static void update_task(void *argument)
         esp_restart();
     }
     ESP_LOGE(TAG, "Update failed: %s", esp_err_to_name(error));
+    show_progress(-1);
     atomic_store_explicit(&update_running, false, memory_order_release);
     vTaskDelete(NULL);
 }

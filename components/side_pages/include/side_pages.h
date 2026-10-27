@@ -54,6 +54,9 @@ void side_pages_show_view(cluster_display_view_t view);
 void side_pages_set_center_online(bool online);
 void side_pages_apply_settings(const cluster_left_settings_t *settings);
 void side_pages_update_vehicle(const cluster_vehicle_fast_t *vehicle);
+/* Covers every page with a black firmware-update screen showing percent
+ * (0-100); -1 removes it. Takes the LVGL lock. */
+void side_pages_show_update(int percent);
 
 /* Air Ride controls are live only while the P4 and the controller are both
  * online. Lock-free. */

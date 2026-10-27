@@ -1,6 +1,7 @@
 #include "side_pages.h"
 
 #include <stdatomic.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "climate_display.h"
@@ -12,6 +13,8 @@
 #include "vehicle_data.h"
 
 #define LOCK_TIMEOUT_MS 100
+/* Never skip showing or clearing the update screen. */
+#define UPDATE_LOCK_TIMEOUT_MS 2000
 
 /* Swipe order. The data-driven pages come first. */
 typedef enum {
@@ -52,6 +55,11 @@ static side_page_t page;
 static bool page_transitioning;
 static uint32_t offline_rgb = 0x84868DU;
 static atomic_bool center_online = ATOMIC_VAR_INIT(false);
+static struct {
+    lv_obj_t *cover;
+    lv_obj_t *ring;
+    lv_obj_t *percent;
+} update_screen;
 
 bool side_pages_center_online(void)
 {
@@ -191,6 +199,64 @@ void side_pages_apply_settings(const cluster_left_settings_t *settings)
     side_speedometer_set_accent(settings->tach_rgb);
     climate_display_set_graphite(graphite);
     update_offline_locked();
+    side_display_unlock();
+}
+
+/* Built on the top layer so it covers whichever page is loaded, and
+ * clickable so touches stop there. */
+static void update_screen_create_locked(void)
+{
+    lv_obj_t *cover = lv_obj_create(lv_layer_top());
+    update_screen.cover = cover;
+    lv_obj_remove_style_all(cover);
+    lv_obj_set_size(cover, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_style_bg_color(cover, lv_color_black(), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(cover, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_scrollable(cover, false);
+
+    lv_obj_t *ring = lv_arc_create(cover);
+    update_screen.ring = ring;
+    lv_obj_set_size(ring, 420, 420);
+    lv_obj_center(ring);
+    lv_arc_set_bg_angles(ring, 0, 360);
+    lv_arc_set_rotation(ring, 270);
+    lv_arc_set_range(ring, 0, 100);
+    lv_obj_remove_style(ring, NULL, LV_PART_KNOB);
+    lv_obj_set_clickable(ring, false);
+    lv_obj_set_style_arc_width(ring, 8, LV_PART_MAIN);
+    lv_obj_set_style_arc_color(ring, lv_color_hex(0x1C1D20U), LV_PART_MAIN);
+    lv_obj_set_style_arc_width(ring, 8, LV_PART_INDICATOR);
+    lv_obj_set_style_arc_color(ring, lv_color_hex(0xECECE7U),
+                               LV_PART_INDICATOR);
+
+    lv_obj_t *title = side_pages_label_create(cover, "UPDATING",
+                                              &lv_font_montserrat_24,
+                                              0xECECE7U);
+    lv_obj_set_style_text_letter_space(title, 4, LV_PART_MAIN);
+    lv_obj_align(title, LV_ALIGN_CENTER, 0, -62);
+    update_screen.percent = side_pages_label_create(
+        cover, "0%", &lv_font_montserrat_48, 0xECECE7U);
+    lv_obj_align(update_screen.percent, LV_ALIGN_CENTER, 0, 0);
+    lv_obj_t *note = side_pages_label_create(cover, "Keep the ignition on",
+                                             &lv_font_montserrat_14,
+                                             0x84868DU);
+    lv_obj_align(note, LV_ALIGN_CENTER, 0, 58);
+}
+
+void side_pages_show_update(int percent)
+{
+    if (side_display_lock(UPDATE_LOCK_TIMEOUT_MS) != ESP_OK) return;
+    if (percent < 0) {
+        if (update_screen.cover) lv_obj_set_hidden(update_screen.cover, true);
+    } else {
+        if (!update_screen.cover) update_screen_create_locked();
+        if (percent > 100) percent = 100;
+        char text[8];
+        snprintf(text, sizeof(text), "%d%%", percent);
+        side_pages_label_set_text(update_screen.percent, text);
+        lv_arc_set_value(update_screen.ring, percent);
+        lv_obj_set_hidden(update_screen.cover, false);
+    }
     side_display_unlock();
 }
 

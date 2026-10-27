@@ -227,6 +227,8 @@ static QueueHandle_t encoder_queue;
 static uint16_t *framebuffer;
 static atomic_int_fast64_t last_live_send_us = ATOMIC_VAR_INIT(0);
 static atomic_int_fast64_t last_encoder_activity_us = ATOMIC_VAR_INIT(0);
+/* Firmware update progress, or -1 when none is running. */
+static atomic_int update_percent = ATOMIC_VAR_INIT(-1);
 static knob_state_t state = {
     .page = PAGE_MAIN,
     .brightness = 80,
@@ -290,6 +292,21 @@ static uint8_t glyph_row(char character, int row)
     if (character == 'E') {
         static const uint8_t rows[7] = {31,16,16,30,16,16,31};
         return rows[row];
+    }
+    static const struct {
+        char character;
+        uint8_t rows[7];
+    } letters[] = {
+        {'A', {14,17,17,31,17,17,17}}, {'D', {30,17,17,17,17,17,30}},
+        {'G', {14,17,16,23,17,17,15}}, {'P', {30,17,17,30,16,16,16}},
+        {'T', {31,4,4,4,4,4,4}},       {'U', {17,17,17,17,17,17,14}},
+        {'%', {24,25,2,4,8,19,3}},
+    };
+    for (size_t index = 0; index < sizeof(letters) / sizeof(letters[0]);
+         ++index) {
+        if (letters[index].character == character) {
+            return letters[index].rows[row];
+        }
     }
     return 0;
 }
@@ -504,8 +521,14 @@ static void go_home(void)
     }
 }
 
+static bool updating(void)
+{
+    return atomic_load_explicit(&update_percent, memory_order_relaxed) >= 0;
+}
+
 static void rotate_ui(int direction)
 {
+    if (updating()) return;
     cluster_knob_command_code_t live_code = CLUSTER_KNOB_AIR_SET;
     int live_target = 0;
     int live_value = 0;
@@ -554,6 +577,7 @@ static void rotate_ui(int direction)
 
 static void press_ui(void)
 {
+    if (updating()) return;
     cluster_knob_command_code_t code = CLUSTER_KNOB_SCREEN_SET;
     uint8_t target = 0;
     int value = 0;
@@ -712,8 +736,39 @@ static const asset_t *background_for(const knob_state_t *current)
     }
 }
 
+static void flush_framebuffer(void)
+{
+    esp_lcd_panel_io_tx_param(lcd_io, 0x2a, (uint8_t[]){0,0,0,239}, 4);
+    esp_lcd_panel_io_tx_param(lcd_io, 0x2b, (uint8_t[]){0,0,0,239}, 4);
+    esp_lcd_panel_io_tx_color(lcd_io, 0x2c, framebuffer, LCD_BYTES);
+    xSemaphoreTake(lcd_done, pdMS_TO_TICKS(100));
+}
+
+static void show_update(int percent)
+{
+    atomic_store_explicit(&update_percent, percent, memory_order_relaxed);
+}
+
+/* Black screen with a progress ring while new firmware installs. */
+static void render_update(int percent)
+{
+    memset(framebuffer, 0, LCD_BYTES);
+    draw_ring(percent / 5, false);
+    centered_text(84, "UPDATING", 2, COLOR_WHITE);
+    char text[8];
+    snprintf(text, sizeof(text), "%d%%", percent > 100 ? 100 : percent);
+    centered_text(112, text, 4, COLOR_WHITE);
+}
+
 static void render(void)
 {
+    const int percent = atomic_load_explicit(&update_percent,
+                                             memory_order_relaxed);
+    if (percent >= 0) {
+        render_update(percent);
+        flush_framebuffer();
+        return;
+    }
     knob_state_t current;
     xSemaphoreTake(state_mutex, portMAX_DELAY);
     current = state;
@@ -766,10 +821,7 @@ static void render(void)
         fill_rect(38, 144, 164, 3, COLOR_RED);
         centered_text(108, "OFFLINE", 4, COLOR_RED);
     }
-    esp_lcd_panel_io_tx_param(lcd_io, 0x2a, (uint8_t[]){0,0,0,239}, 4);
-    esp_lcd_panel_io_tx_param(lcd_io, 0x2b, (uint8_t[]){0,0,0,239}, 4);
-    esp_lcd_panel_io_tx_color(lcd_io, 0x2c, framebuffer, LCD_BYTES);
-    xSemaphoreTake(lcd_done, pdMS_TO_TICKS(100));
+    flush_framebuffer();
 }
 
 static bool lcd_color_done(esp_lcd_panel_io_handle_t panel_io,
@@ -1153,6 +1205,7 @@ void app_main(void)
         .initialize_wifi = true,
         .connect_to_center = true,
     };
+    cluster_ota_set_progress_handler(show_update);
     ESP_ERROR_CHECK(cluster_wireless_start(&wireless));
     ESP_LOGI(TAG, "MackoDash knob v0.1.0 joining channel %u",
              CLUSTER_WIRELESS_CHANNEL);
