@@ -9,9 +9,9 @@
 extern "C" {
 #endif
 
-#define CLUSTER_SETTINGS_SCHEMA_VERSION 6U
-/* Version 5 records are a prefix of version 6; new fields take defaults. */
-#define CLUSTER_SETTINGS_SCHEMA_PREVIOUS_VERSION 5U
+#define CLUSTER_SETTINGS_SCHEMA_VERSION 7U
+/* Version 6 records are a prefix of version 7; new fields take defaults. */
+#define CLUSTER_SETTINGS_SCHEMA_PREVIOUS_VERSION 6U
 /* Pressure page layouts (cluster_pressure_style_t). */
 #define CLUSTER_SETTINGS_PRESSURE_STYLE_COUNT 3U
 #define CLUSTER_SHIFT_STAGE_COUNT 3U
@@ -94,6 +94,9 @@ typedef struct {
     vehicle_data_channel_t right_gauge_channels[CLUSTER_GAUGE_SLOT_COUNT];
     /* Added in schema 6. */
     uint8_t pressure_style; /* cluster_pressure_style_t */
+    /* Added in schema 7: 0-100 tone lift so the side panels match the
+     * brighter center panel. */
+    uint8_t side_boost;
 } cluster_screen_layout_settings_t;
 
 typedef struct {

@@ -237,6 +237,10 @@ void side_pages_apply_settings(const cluster_left_settings_t *settings)
                                                  : settings->brightness));
     if (side_display_lock(LOCK_TIMEOUT_MS) != ESP_OK) return;
     const bool graphite = settings->theme == CLUSTER_THEME_GRAPHITE;
+    if (side_image_set_boost(settings->side_boost)) {
+        side_palette_refresh();
+        lv_obj_invalidate(lv_screen_active());
+    }
     offline_rgb = settings->offline_rgb;
     for (size_t index = 0; index < DATA_PAGE_COUNT; ++index) {
         data_pages[index]->apply_settings(settings, config->display);

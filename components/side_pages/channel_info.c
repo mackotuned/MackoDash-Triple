@@ -1,5 +1,6 @@
 #include <stdio.h>
 
+#include "side_image.h"
 #include "side_pages_internal.h"
 #include "vehicle_data.h"
 
@@ -226,21 +227,41 @@ bool side_channel_value_tenths(const cluster_vehicle_fast_t *vehicle,
     return true;
 }
 
-const side_palette_t *side_palette(bool graphite)
-{
-    static const side_palette_t classic = {
+/* The palettes as designed; side_palette() hands out boosted copies. */
+static const side_palette_t base_palettes[2] = {
+    {
         .background = 0x000000, .panel = 0x0C0C0D, .border = 0x2C2C2F,
         .text = 0xECECE7, .dim = 0x9A9A96, .accent = 0xE81E1E,
         .accent2 = 0xEC5C28, .warn = 0xE81E1E, .on_accent = 0x1A1A1C,
         .fill = 0xECECE7,
-    };
-    static const side_palette_t graphite_palette = {
+    },
+    {
         .background = 0x0B0E11, .panel = 0x12171C, .border = 0x26323C,
         .text = 0xEEF0F2, .dim = 0x8A97A3, .accent = 0x5EC8F2,
         .accent2 = 0xE8EDF2, .warn = 0xFF564A, .on_accent = 0x0C0E11,
         .fill = 0x5EC8F2,
-    };
-    return graphite ? &graphite_palette : &classic;
+    },
+};
+static side_palette_t palettes[2];
+static bool palettes_ready;
+
+void side_palette_refresh(void)
+{
+    for (size_t index = 0; index < 2U; ++index) {
+        const uint32_t *source = (const uint32_t *)&base_palettes[index];
+        uint32_t *target = (uint32_t *)&palettes[index];
+        for (size_t field = 0;
+             field < sizeof(side_palette_t) / sizeof(uint32_t); ++field) {
+            target[field] = side_image_boost_rgb(source[field]);
+        }
+    }
+    palettes_ready = true;
+}
+
+const side_palette_t *side_palette(bool graphite)
+{
+    if (!palettes_ready) side_palette_refresh();
+    return &palettes[graphite ? 1 : 0];
 }
 
 lv_obj_t *side_offline_ring_create(lv_obj_t *screen)

@@ -1,5 +1,6 @@
 #include "side_image.h"
 
+#include <math.h>
 #include <string.h>
 
 #include "esp_heap_caps.h"
@@ -12,6 +13,43 @@ static const char *TAG = "side_image";
 /* The ROM inflater's state is ~11 KB; keep one off the stack. Images are
  * only unpacked from the LVGL task or with the LVGL lock held. */
 static tinfl_decompressor *inflater;
+
+/* Every image, so a boost change can re-unpack them. */
+#define IMAGE_REGISTRY_SIZE 8U
+static side_image_t *registry[IMAGE_REGISTRY_SIZE];
+static size_t registry_count;
+
+/* Gamma lift tables for 8-, 6- and 5-bit channels. */
+static uint8_t boost_level;
+static uint8_t lift8[256];
+static uint8_t lift6[64];
+static uint8_t lift5[32];
+
+static void build_tables(uint8_t boost)
+{
+    const float exponent = 1.0f / (1.0f + (float)boost * 0.008f);
+    for (int value = 0; value < 256; ++value) {
+        lift8[value] = (uint8_t)lroundf(255.0f * powf(value / 255.0f, exponent));
+    }
+    for (int value = 0; value < 64; ++value) {
+        lift6[value] = (uint8_t)lroundf(63.0f * powf(value / 63.0f, exponent));
+    }
+    for (int value = 0; value < 32; ++value) {
+        lift5[value] = (uint8_t)lroundf(31.0f * powf(value / 31.0f, exponent));
+    }
+}
+
+static void apply_boost(uint8_t *pixels, size_t size)
+{
+    if (boost_level == 0U) return;
+    uint16_t *pixel = (uint16_t *)pixels;
+    for (size_t index = 0; index < size / 2U; ++index) {
+        const uint16_t value = pixel[index];
+        pixel[index] = (uint16_t)((lift5[value >> 11] << 11) |
+                                  (lift6[(value >> 5) & 0x3FU] << 5) |
+                                  lift5[value & 0x1FU]);
+    }
+}
 
 static bool inflate(side_blob_t blob, uint8_t *output, size_t size)
 {
@@ -53,6 +91,7 @@ esp_err_t side_image_init(side_image_t *image, uint16_t width, uint16_t height,
         .variants = {classic, graphite},
         .loaded = -1,
     };
+    if (registry_count < IMAGE_REGISTRY_SIZE) registry[registry_count++] = image;
     side_image_select(image, false);
     return ESP_OK;
 }
@@ -65,8 +104,33 @@ bool side_image_select(side_image_t *image, bool graphite)
     if (!inflate(image->variants[variant], pixels, image->dsc.data_size)) {
         ESP_LOGE(TAG, "Image failed to unpack");
         memset(pixels, 0, image->dsc.data_size);
+    } else {
+        apply_boost(pixels, image->dsc.data_size);
     }
     image->loaded = variant;
     lv_image_cache_drop(&image->dsc);
     return true;
+}
+
+bool side_image_set_boost(uint8_t boost)
+{
+    if (boost > 100U) boost = 100U;
+    if (boost == boost_level) return false;
+    boost_level = boost;
+    build_tables(boost);
+    for (size_t index = 0; index < registry_count; ++index) {
+        side_image_t *image = registry[index];
+        const int8_t variant = image->loaded;
+        if (variant < 0) continue;
+        image->loaded = -1;
+        side_image_select(image, variant == 1);
+    }
+    return true;
+}
+
+uint32_t side_image_boost_rgb(uint32_t rgb)
+{
+    if (boost_level == 0U) return rgb & 0x00FFFFFFU;
+    return ((uint32_t)lift8[(rgb >> 16) & 0xFFU] << 16) |
+           ((uint32_t)lift8[(rgb >> 8) & 0xFFU] << 8) | lift8[rgb & 0xFFU];
 }

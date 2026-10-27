@@ -492,6 +492,7 @@ static esp_err_t send_display_settings(void)
             (uint8_t)layout->right_gauge_channels[slot];
     }
     display_settings.pressure_style = layout->pressure_style;
+    display_settings.side_boost = layout->side_boost;
     uint8_t payload[CLUSTER_LEFT_SETTINGS_PAYLOAD_SIZE];
     ESP_ERROR_CHECK(cluster_left_settings_encode(&display_settings, payload,
                                                  sizeof(payload)));

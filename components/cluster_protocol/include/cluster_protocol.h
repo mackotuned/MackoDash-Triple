@@ -19,8 +19,8 @@ extern "C" {
 #define CLUSTER_AIR_RIDE_COMMAND_PAYLOAD_SIZE 6U
 #define CLUSTER_VEHICLE_FAST_PAYLOAD_VERSION 3U
 #define CLUSTER_VEHICLE_FAST_PAYLOAD_SIZE 42U
-#define CLUSTER_LEFT_SETTINGS_PAYLOAD_VERSION 5U
-#define CLUSTER_LEFT_SETTINGS_PAYLOAD_SIZE 58U
+#define CLUSTER_LEFT_SETTINGS_PAYLOAD_VERSION 6U
+#define CLUSTER_LEFT_SETTINGS_PAYLOAD_SIZE 59U
 #define CLUSTER_DATA_SLOT_COUNT 3U
 #define CLUSTER_GAUGE_SLOT_COUNT 6U
 #define CLUSTER_KNOB_COMMAND_PAYLOAD_VERSION 1U
@@ -233,6 +233,7 @@ typedef struct {
     uint8_t left_gauge_channels[CLUSTER_GAUGE_SLOT_COUNT];
     uint8_t right_gauge_channels[CLUSTER_GAUGE_SLOT_COUNT];
     uint8_t pressure_style; /* cluster_pressure_style_t */
+    uint8_t side_boost;     /* 0-100: tone lift on the side displays */
 } cluster_left_settings_t;
 
 /* Layouts for the side displays' Pressure page. */

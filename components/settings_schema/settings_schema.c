@@ -63,6 +63,7 @@ void cluster_settings_set_layout_defaults(cluster_settings_t *settings)
            sizeof(left_gauge_defaults));
     memcpy(layout->right_gauge_channels, right_gauge_defaults,
            sizeof(right_gauge_defaults));
+    layout->side_boost = 30U;
 }
 
 static uint16_t clamp_u16(uint16_t value, uint16_t minimum, uint16_t maximum)
@@ -222,6 +223,10 @@ bool cluster_settings_validate(cluster_settings_t *settings)
     cluster_screen_layout_settings_t *layout = &settings->screen_layout;
     if (layout->pressure_style >= CLUSTER_SETTINGS_PRESSURE_STYLE_COUNT) {
         layout->pressure_style = 0U;
+        unchanged = false;
+    }
+    if (layout->side_boost > 100U) {
+        layout->side_boost = 100U;
         unchanged = false;
     }
     unchanged &= validate_channels(layout->left_value_channels,

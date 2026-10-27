@@ -857,9 +857,11 @@ function buildDisplay(p) {
     bind(function () { var v = S.settings ? getPath(S.settings, key) : null; big.replaceChildren(document.createTextNode(v == null ? '--' : v), h('small', { text: '%' })); });
     return card(name + ' screen', [big, slider(key, 'Brightness', { min: 20, max: 100, suffix: '%' })]);
   }))));
-  p.appendChild(h('div', { class: 'grid', style: 'margin-top:12px' }, card('All screens', [
+  p.appendChild(h('div', { class: 'grid c2', style: 'margin-top:12px' }, [card('All screens', [
     slider('appearance.brightness.0', 'Set all three together', { min: 20, max: 100, suffix: '%',
-      keys: ['appearance.brightness.0', 'appearance.brightness.1', 'appearance.brightness.2'] })])));
+      keys: ['appearance.brightness.0', 'appearance.brightness.1', 'appearance.brightness.2'] })]),
+    card('Side display boost', [slider('screenLayout.sideBoost', 'Boost', { min: 0, max: 100, suffix: '%' })],
+      'Lifts dark and mid tones on the side panels to match the center. Black and white stay put.')]));
   var colors = [['Tach sweep', 'appearance.tachRgb'], ['Caution', 'appearance.cautionRgb'],
                 ['Critical', 'appearance.criticalRgb'], ['Offline', 'appearance.offlineRgb']];
   p.appendChild(section('Signal colours', h('div', { class: 'grid c2' }, colors.map(function (c) {

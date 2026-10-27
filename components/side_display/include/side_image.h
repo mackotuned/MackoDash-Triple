@@ -42,6 +42,14 @@ esp_err_t side_image_init(side_image_t *image, uint16_t width, uint16_t height,
  * when the pixels changed; callers then invalidate the objects showing it. */
 bool side_image_select(side_image_t *image, bool graphite);
 
+/* Tone lift for the side panels, which are darker than the center: 0 shows
+ * images as exported, 100 lifts dark and mid tones the most; black and
+ * white stay put. Re-unpacks every loaded image (callers invalidate the
+ * screen). Returns true when the level changed. */
+bool side_image_set_boost(uint8_t boost);
+/* The same lift for a 0xRRGGBB colour, for pages drawn by the firmware. */
+uint32_t side_image_boost_rgb(uint32_t rgb);
+
 #ifdef __cplusplus
 }
 #endif

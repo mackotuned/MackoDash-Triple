@@ -46,7 +46,10 @@ typedef struct {
     uint32_t fill;      /* lit gauge fill: classic white, graphite accent */
 } side_palette_t;
 
+/* Theme colours with the side-display boost applied. */
 const side_palette_t *side_palette(bool graphite);
+/* Recomputes the palettes after side_image_set_boost(). */
+void side_palette_refresh(void);
 /* Thin ring around the panel edge shown while the P4 is offline. */
 lv_obj_t *side_offline_ring_create(lv_obj_t *screen);
 /* Rounded tile; colour it with side_panel_style(). */
