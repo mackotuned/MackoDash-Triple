@@ -21,6 +21,17 @@
 #define CLUSTER_WIRELESS_PORT 45500U
 #define CLUSTER_WIRELESS_MAX_FRAME_SIZE 270U
 #define CLUSTER_WIRELESS_QUEUE_DEPTH 16U
+/* While the P4 is away the station retries once a second rather than from
+ * the event handler, which spins as fast as attempts fail and starves the
+ * radio on the Air Ride display. A connection still missing after this
+ * long is torn down and started again from scratch. */
+#define RECONNECT_INTERVAL_MS 1000U
+#define RECONNECT_RESET_MS 15000LL
+/* The P4 broadcasts a heartbeat every second. Silence this long on a
+ * connection that still looks up means the P4 restarted faster than the
+ * station noticed (the Air Ride display could sit like that for minutes);
+ * drop the link so the supervisor rejoins. */
+#define CENTER_SILENCE_MS 6000LL
 
 typedef struct __attribute__((packed)) {
     uint16_t magic;
@@ -43,18 +54,80 @@ static cluster_wireless_config_t transport_config;
 static atomic_bool transport_ready = ATOMIC_VAR_INIT(false);
 static int transport_socket = -1;
 static atomic_uint_fast16_t message_sequence = ATOMIC_VAR_INIT(0U);
+static atomic_bool station_connected = ATOMIC_VAR_INIT(false);
+static atomic_int_fast64_t disconnected_at_us = ATOMIC_VAR_INIT(0);
+/* An attempt is under way; another connect call would abort it. */
+static atomic_bool connect_pending = ATOMIC_VAR_INIT(false);
+static atomic_int_fast64_t last_center_rx_us = ATOMIC_VAR_INIT(0);
+
+/* Fixed addresses above the P4's DHCP pool (.2-.101). With DHCP, a board
+ * rejoining a restarted P4 asks to renew its old lease, the fresh server
+ * ignores it, and the client backs off for minutes before starting over. */
+static uint8_t static_host(cluster_wireless_role_t role)
+{
+    switch (role) {
+    case CLUSTER_WIRELESS_ROLE_LEFT: return 201U;
+    case CLUSTER_WIRELESS_ROLE_RIGHT: return 202U;
+    case CLUSTER_WIRELESS_ROLE_KNOB: return 203U;
+    default: return 0U;
+    }
+}
+
+static esp_err_t use_static_address(esp_netif_t *netif)
+{
+    const uint8_t host = static_host(transport_config.role);
+    if (host == 0U) return ESP_OK;
+    esp_err_t error = esp_netif_dhcpc_stop(netif);
+    if (error != ESP_OK && error != ESP_ERR_ESP_NETIF_DHCP_ALREADY_STOPPED) {
+        return error;
+    }
+    esp_netif_ip_info_t info = {0};
+    esp_netif_set_ip4_addr(&info.ip, 192, 168, 4, host);
+    esp_netif_set_ip4_addr(&info.gw, 192, 168, 4, 1);
+    esp_netif_set_ip4_addr(&info.netmask, 255, 255, 255, 0);
+    return esp_netif_set_ip_info(netif, &info);
+}
+
+static void station_connect(void)
+{
+    if (atomic_exchange_explicit(&connect_pending, true, memory_order_acq_rel)) {
+        return;
+    }
+    const esp_err_t error = esp_wifi_connect();
+    if (error != ESP_OK && error != ESP_ERR_WIFI_CONN) {
+        atomic_store_explicit(&connect_pending, false, memory_order_release);
+        ESP_LOGW(TAG, "Connect failed: %s", esp_err_to_name(error));
+    }
+}
 
 static void station_event(void *argument, esp_event_base_t event_base,
                           int32_t event_id, void *event_data)
 {
     (void)argument;
-    (void)event_data;
     if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_DISCONNECTED) {
         atomic_store_explicit(&transport_ready, false, memory_order_release);
-        ESP_ERROR_CHECK_WITHOUT_ABORT(esp_wifi_connect());
-    } else if (event_base == IP_EVENT && event_id == IP_EVENT_STA_GOT_IP &&
-               transport_socket >= 0) {
-        atomic_store_explicit(&transport_ready, true, memory_order_release);
+        atomic_store_explicit(&connect_pending, false, memory_order_release);
+        int64_t expected = 0;
+        if (atomic_exchange_explicit(&station_connected, false,
+                                     memory_order_acq_rel)) {
+            const wifi_event_sta_disconnected_t *info = event_data;
+            ESP_LOGW(TAG, "Left %s (reason %u); reconnecting", CLUSTER_WIFI_SSID,
+                     info ? (unsigned)info->reason : 0U);
+        }
+        atomic_compare_exchange_strong(&disconnected_at_us, &expected,
+                                       esp_timer_get_time());
+    } else if (event_base == IP_EVENT && event_id == IP_EVENT_STA_GOT_IP) {
+        atomic_store_explicit(&connect_pending, false, memory_order_release);
+        atomic_store_explicit(&station_connected, true, memory_order_release);
+        const int64_t since = atomic_exchange_explicit(&disconnected_at_us, 0,
+                                                       memory_order_acq_rel);
+        if (since != 0) {
+            ESP_LOGI(TAG, "Rejoined %s after %lld ms", CLUSTER_WIFI_SSID,
+                     (long long)((esp_timer_get_time() - since) / 1000));
+        }
+        if (transport_socket >= 0) {
+            atomic_store_explicit(&transport_ready, true, memory_order_release);
+        }
     }
 }
 
@@ -104,6 +177,8 @@ static esp_err_t connect_to_center(esp_netif_t **station_netif)
         esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP,
                                    station_event, NULL),
         TAG, "register IP event handler");
+    ESP_RETURN_ON_ERROR(use_static_address(*station_netif), TAG,
+                        "set static address");
     wifi_config_t config = {0};
     strlcpy((char *)config.sta.ssid, CLUSTER_WIFI_SSID,
             sizeof(config.sta.ssid));
@@ -138,10 +213,7 @@ static esp_err_t connect_to_center(esp_netif_t **station_netif)
                 ESP_RETURN_ON_ERROR(
                     esp_wifi_set_config(WIFI_IF_STA, &config), TAG,
                     "set channel-6 station config");
-                error = esp_wifi_connect();
-                if (error != ESP_OK && error != ESP_ERR_WIFI_CONN) {
-                    return error;
-                }
+                station_connect();
                 connection_started = true;
             } else {
                 ESP_ERROR_CHECK_WITHOUT_ABORT(esp_wifi_set_channel(
@@ -149,8 +221,12 @@ static esp_err_t connect_to_center(esp_netif_t **station_netif)
             }
         }
         vTaskDelay(pdMS_TO_TICKS(1000));
+        /* Retry at this pace until the first join succeeds. */
+        if (connection_started) station_connect();
         error = esp_netif_get_ip_info(*station_netif, &ip_info);
-    } while (error != ESP_OK || ip_info.ip.addr == 0U);
+    } while (error != ESP_OK ||
+             !atomic_load_explicit(&station_connected, memory_order_acquire));
+    atomic_store_explicit(&station_connected, true, memory_order_release);
     ESP_LOGI(TAG, "Joined %s at " IPSTR, CLUSTER_WIFI_SSID,
              IP2STR(&ip_info.ip));
     /* In modem sleep the AP holds broadcast frames until the next DTIM
@@ -205,11 +281,55 @@ static void receive_task(void *argument)
             header_size + frame_size != (size_t)received) {
             continue;
         }
+        if (packet.source == CLUSTER_WIRELESS_ROLE_CENTER) {
+            atomic_store_explicit(&last_center_rx_us, esp_timer_get_time(),
+                                  memory_order_release);
+        }
         cluster_wireless_queue_item_t item = {.size = frame_size};
         memcpy(item.frame, packet.frame, item.size);
         if (xQueueSend(receive_queue, &item, 0) != pdTRUE) {
             ESP_LOGW(TAG, "Receive queue full");
         }
+    }
+}
+
+/* Keeps the station joined: a retry every second, and a clean restart of
+ * the connection if that has not worked for RECONNECT_RESET_MS. */
+static void reconnect_supervise(void)
+{
+    int64_t last_reset_us = 0;
+    int64_t connected_since_us = 0;
+    for (;;) {
+        vTaskDelay(pdMS_TO_TICKS(RECONNECT_INTERVAL_MS));
+        if (atomic_load_explicit(&station_connected, memory_order_acquire)) {
+            const int64_t now = esp_timer_get_time();
+            if (connected_since_us == 0) connected_since_us = now;
+            const int64_t heard = atomic_load_explicit(&last_center_rx_us,
+                                                       memory_order_acquire);
+            const int64_t quiet_from = heard > connected_since_us
+                ? heard : connected_since_us;
+            if (now - quiet_from >= CENTER_SILENCE_MS * 1000LL) {
+                ESP_LOGW(TAG, "No word from the P4 for %lld ms; rejoining",
+                         (long long)((now - quiet_from) / 1000));
+                connected_since_us = 0;
+                esp_wifi_disconnect();
+            }
+            continue;
+        }
+        connected_since_us = 0;
+        const int64_t now = esp_timer_get_time();
+        int64_t since = atomic_load_explicit(&disconnected_at_us,
+                                             memory_order_acquire);
+        if (since == 0) since = now;
+        if (now - since >= RECONNECT_RESET_MS * 1000LL &&
+            now - last_reset_us >= RECONNECT_RESET_MS * 1000LL) {
+            ESP_LOGW(TAG, "Still away from %s; restarting the connection",
+                     CLUSTER_WIFI_SSID);
+            last_reset_us = now;
+            esp_wifi_disconnect();
+            atomic_store_explicit(&connect_pending, false, memory_order_release);
+        }
+        station_connect();
     }
 }
 
@@ -248,6 +368,7 @@ static void initialization_task(void *argument)
         atomic_store_explicit(&transport_ready, false, memory_order_release);
         ESP_LOGE(TAG, "Receive task creation failed");
     }
+    if (transport_config.connect_to_center) reconnect_supervise();
     vTaskDelete(NULL);
 }
 
