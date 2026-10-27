@@ -9,4 +9,4 @@ The editable Claude source is retained in this directory:
 - `SIDE_SCREEN_NOTES.md` documents the value and arc mappings.
 
 Run `python make_side.py` from this directory after changing the artwork, then
-regenerate `../side_480_rgb565.bin` from the clean 480x480 PNG before building.
+regenerate `../side_480_rgb565.z` (tools/generate_theme_assets.py) from the clean 480x480 PNG before building.

@@ -4,14 +4,13 @@
 #include <stdatomic.h>
 #include <stddef.h>
 
-#include "gauge_filter.h"
+#include "esp_err.h"
 
-extern const uint8_t speedo_face_rgb565_start[]
-    asm("_binary_speedo_480_rgb565_bin_start");
-extern const uint8_t speedo_face_rgb565_end[]
-    asm("_binary_speedo_480_rgb565_bin_end");
-extern const uint8_t graphite_speedo_face_rgb565_start[]
-    asm("_binary_graphite_speedo_480_rgb565_bin_start");
+#include "gauge_filter.h"
+#include "side_image.h"
+
+SIDE_BLOB_DECLARE(speedo_480_rgb565);
+SIDE_BLOB_DECLARE(graphite_speedo_480_rgb565);
 
 #define SPEEDOMETER_GLOW_LAYER_COUNT 3U
 #define SPEEDOMETER_MAX_MPH 160U
@@ -41,16 +40,7 @@ static bool speed_rendered;
 static bool graphite_theme;
 static uint32_t accent_rgb = 0xEC5C28U;
 
-static lv_image_dsc_t speedometer_face_image = {
-    .header = {
-        .magic = LV_IMAGE_HEADER_MAGIC,
-        .cf = LV_COLOR_FORMAT_RGB565,
-        .w = 480,
-        .h = 480,
-        .stride = 960,
-    },
-    .data = speedo_face_rgb565_start,
-};
+static side_image_t speedometer_face_image;
 
 static void apply_accent(void)
 {
@@ -90,10 +80,11 @@ void side_speedometer_create(lv_obj_t *screen)
     speedometer_screen = screen;
     lv_obj_set_style_bg_color(screen, lv_color_black(), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, LV_PART_MAIN);
-    speedometer_face_image.data_size =
-        (uint32_t)(speedo_face_rgb565_end - speedo_face_rgb565_start);
+    ESP_ERROR_CHECK(side_image_init(&speedometer_face_image, 480, 480,
+                                    SIDE_BLOB(speedo_480_rgb565),
+                                    SIDE_BLOB(graphite_speedo_480_rgb565)));
     speedometer_background = lv_image_create(screen);
-    lv_image_set_src(speedometer_background, &speedometer_face_image);
+    lv_image_set_src(speedometer_background, &speedometer_face_image.dsc);
     lv_obj_center(speedometer_background);
     lv_obj_set_clickable(speedometer_background, false);
 
@@ -163,9 +154,7 @@ void side_speedometer_create(lv_obj_t *screen)
 void side_speedometer_set_graphite(bool graphite)
 {
     graphite_theme = graphite;
-    speedometer_face_image.data = graphite ? graphite_speedo_face_rgb565_start
-                                           : speedo_face_rgb565_start;
-    lv_image_set_src(speedometer_background, &speedometer_face_image);
+    side_image_select(&speedometer_face_image, graphite);
     lv_obj_set_hidden(speedometer_needle, graphite);
     for (size_t index = 0; index < SPEEDOMETER_GLOW_LAYER_COUNT; ++index) {
         lv_obj_t *glow = speedometer_glow_layers[index];

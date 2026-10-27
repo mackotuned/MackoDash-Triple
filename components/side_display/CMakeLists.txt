@@ -1,5 +1,5 @@
 idf_component_register(
-    SRCS "side_display.c" "side_speedometer.c"
+    SRCS "side_display.c" "side_image.c" "side_speedometer.c"
     INCLUDE_DIRS "include"
     REQUIRES
         esp_driver_gpio
@@ -13,6 +13,7 @@ idf_component_register(
         esp_lvgl_adapter
         lvgl
         vehicle_data
-    EMBED_FILES "assets/speedo_480_rgb565.bin"
-        "assets/graphite_speedo_480_rgb565.bin"
+        esp_rom
+    EMBED_FILES "assets/speedo_480_rgb565.z"
+        "assets/graphite_speedo_480_rgb565.z"
 )

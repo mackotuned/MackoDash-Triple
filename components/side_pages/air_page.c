@@ -3,35 +3,36 @@
 #include <string.h>
 
 #include "dash_fonts.h"
+#include "esp_err.h"
 #include "settings_schema.h"
+#include "side_image.h"
 #include "side_pages_internal.h"
 
-extern const uint8_t air_face_rgb565_start[]
-    asm("_binary_air_480_rgb565_bin_start");
-extern const uint8_t air_face_rgb565_end[]
-    asm("_binary_air_480_rgb565_bin_end");
-extern const uint8_t graphite_air_face_rgb565_start[]
-    asm("_binary_graphite_air_480_rgb565_bin_start");
-#define AIRCTL_BIN(name) \
-    extern const uint8_t name##_start[] asm("_binary_" #name "_bin_start")
-AIRCTL_BIN(control_480_bg);
-AIRCTL_BIN(sel_all); AIRCTL_BIN(sel_front); AIRCTL_BIN(sel_rear);
-AIRCTL_BIN(sel_fl); AIRCTL_BIN(sel_fr); AIRCTL_BIN(sel_rl); AIRCTL_BIN(sel_rr);
-AIRCTL_BIN(pressed_prev); AIRCTL_BIN(pressed_next); AIRCTL_BIN(pressed_up);
-AIRCTL_BIN(pressed_down); AIRCTL_BIN(pressed_airout); AIRCTL_BIN(pressed_exit);
-AIRCTL_BIN(graphite_control_480_bg);
-AIRCTL_BIN(graphite_sel_all); AIRCTL_BIN(graphite_sel_front);
-AIRCTL_BIN(graphite_sel_rear); AIRCTL_BIN(graphite_sel_fl);
-AIRCTL_BIN(graphite_sel_fr); AIRCTL_BIN(graphite_sel_rl);
-AIRCTL_BIN(graphite_sel_rr);
-AIRCTL_BIN(graphite_pressed_prev); AIRCTL_BIN(graphite_pressed_next);
-AIRCTL_BIN(graphite_pressed_up); AIRCTL_BIN(graphite_pressed_down);
-AIRCTL_BIN(graphite_pressed_airout); AIRCTL_BIN(graphite_pressed_exit);
+SIDE_BLOB_DECLARE(air_480_rgb565); SIDE_BLOB_DECLARE(graphite_air_480_rgb565);
+SIDE_BLOB_DECLARE(control_480_bg); SIDE_BLOB_DECLARE(graphite_control_480_bg);
+SIDE_BLOB_DECLARE(sel_all); SIDE_BLOB_DECLARE(graphite_sel_all);
+SIDE_BLOB_DECLARE(sel_front); SIDE_BLOB_DECLARE(graphite_sel_front);
+SIDE_BLOB_DECLARE(sel_rear); SIDE_BLOB_DECLARE(graphite_sel_rear);
+SIDE_BLOB_DECLARE(sel_fl); SIDE_BLOB_DECLARE(graphite_sel_fl);
+SIDE_BLOB_DECLARE(sel_fr); SIDE_BLOB_DECLARE(graphite_sel_fr);
+SIDE_BLOB_DECLARE(sel_rl); SIDE_BLOB_DECLARE(graphite_sel_rl);
+SIDE_BLOB_DECLARE(sel_rr); SIDE_BLOB_DECLARE(graphite_sel_rr);
+SIDE_BLOB_DECLARE(pressed_prev); SIDE_BLOB_DECLARE(graphite_pressed_prev);
+SIDE_BLOB_DECLARE(pressed_next); SIDE_BLOB_DECLARE(graphite_pressed_next);
+SIDE_BLOB_DECLARE(pressed_up); SIDE_BLOB_DECLARE(graphite_pressed_up);
+SIDE_BLOB_DECLARE(pressed_down); SIDE_BLOB_DECLARE(graphite_pressed_down);
+SIDE_BLOB_DECLARE(pressed_airout); SIDE_BLOB_DECLARE(graphite_pressed_airout);
+SIDE_BLOB_DECLARE(pressed_exit); SIDE_BLOB_DECLARE(graphite_pressed_exit);
 
-#define RGB565_IMAGE(symbol, width, height) \
-    {.header = {.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RGB565, \
-                .w = (width), .h = (height), .stride = (width) * 2U}, \
-     .data_size = (width) * (height) * 2U, .data = symbol##_start}
+/* Size and both theme variants of each overlay bitmap. */
+typedef struct {
+    uint16_t width;
+    uint16_t height;
+    side_blob_t classic;
+    side_blob_t graphite;
+} themed_image_t;
+#define THEMED_IMAGE(name, width, height) \
+    {(width), (height), SIDE_BLOB(name), SIDE_BLOB(graphite_##name)}
 
 #define CORNER_COUNT 4U
 #define PRESSED_IMAGE_COUNT 6U
@@ -49,45 +50,23 @@ enum {
     PRESSED_EXIT,
 };
 
-static lv_image_dsc_t air_face_image = {
-    .header = {.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RGB565,
-               .w = 480, .h = 480, .stride = 960},
-    .data = air_face_rgb565_start,
+static const themed_image_t selector_sources[CLUSTER_AIR_TARGET_COUNT] = {
+    THEMED_IMAGE(sel_all, 232, 152), THEMED_IMAGE(sel_front, 232, 152),
+    THEMED_IMAGE(sel_rear, 232, 152), THEMED_IMAGE(sel_fl, 232, 152),
+    THEMED_IMAGE(sel_fr, 232, 152), THEMED_IMAGE(sel_rl, 232, 152),
+    THEMED_IMAGE(sel_rr, 232, 152),
 };
-static lv_image_dsc_t control_background_image = {
-    .header = {.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RGB565,
-               .w = 480, .h = 480, .stride = 960},
-    .data_size = 480U * 480U * 2U, .data = control_480_bg_start,
+static const themed_image_t pressed_sources[PRESSED_IMAGE_COUNT] = {
+    THEMED_IMAGE(pressed_prev, 68, 68), THEMED_IMAGE(pressed_next, 68, 68),
+    THEMED_IMAGE(pressed_up, 230, 72), THEMED_IMAGE(pressed_down, 230, 72),
+    THEMED_IMAGE(pressed_airout, 134, 60),
+    THEMED_IMAGE(pressed_exit, 134, 60),
 };
-static lv_image_dsc_t selector_images[CLUSTER_AIR_TARGET_COUNT] = {
-    RGB565_IMAGE(sel_all, 232, 152), RGB565_IMAGE(sel_front, 232, 152),
-    RGB565_IMAGE(sel_rear, 232, 152), RGB565_IMAGE(sel_fl, 232, 152),
-    RGB565_IMAGE(sel_fr, 232, 152), RGB565_IMAGE(sel_rl, 232, 152),
-    RGB565_IMAGE(sel_rr, 232, 152),
-};
-static lv_image_dsc_t pressed_images[PRESSED_IMAGE_COUNT] = {
-    RGB565_IMAGE(pressed_prev, 68, 68), RGB565_IMAGE(pressed_next, 68, 68),
-    RGB565_IMAGE(pressed_up, 230, 72), RGB565_IMAGE(pressed_down, 230, 72),
-    RGB565_IMAGE(pressed_airout, 134, 60),
-    RGB565_IMAGE(pressed_exit, 134, 60),
-};
-/* [theme][index] image data for the swappable overlay bitmaps. */
-static const uint8_t *const selector_data[CLUSTER_THEME_COUNT]
-                                         [CLUSTER_AIR_TARGET_COUNT] = {
-    {sel_all_start, sel_front_start, sel_rear_start, sel_fl_start,
-     sel_fr_start, sel_rl_start, sel_rr_start},
-    {graphite_sel_all_start, graphite_sel_front_start,
-     graphite_sel_rear_start, graphite_sel_fl_start, graphite_sel_fr_start,
-     graphite_sel_rl_start, graphite_sel_rr_start},
-};
-static const uint8_t *const pressed_data[CLUSTER_THEME_COUNT]
-                                        [PRESSED_IMAGE_COUNT] = {
-    {pressed_prev_start, pressed_next_start, pressed_up_start,
-     pressed_down_start, pressed_airout_start, pressed_exit_start},
-    {graphite_pressed_prev_start, graphite_pressed_next_start,
-     graphite_pressed_up_start, graphite_pressed_down_start,
-     graphite_pressed_airout_start, graphite_pressed_exit_start},
-};
+
+static side_image_t air_face_image;
+static side_image_t control_background_image;
+static side_image_t selector_images[CLUSTER_AIR_TARGET_COUNT];
+static side_image_t pressed_images[PRESSED_IMAGE_COUNT];
 
 static const side_air_backend_t *backend;
 static lv_obj_t *air_screen;
@@ -188,7 +167,7 @@ static void select_target(size_t target)
     if (target >= CLUSTER_AIR_TARGET_COUNT) return;
     stop_command();
     shown_target = target;
-    lv_image_set_src(selector_image, &selector_images[target]);
+    lv_image_set_src(selector_image, &selector_images[target].dsc);
     atomic_store_explicit(&adjustment_target, (uint8_t)target,
                           memory_order_release);
 }
@@ -327,19 +306,35 @@ static void command_overlay_create(lv_obj_t *screen)
     lv_obj_add_event_cb(command_overlay, command_swipe_event,
                         LV_EVENT_GESTURE_RIGHT, NULL);
 
+    ESP_ERROR_CHECK(side_image_init(&control_background_image, 480, 480,
+                                    SIDE_BLOB(control_480_bg),
+                                    SIDE_BLOB(graphite_control_480_bg)));
+    for (size_t index = 0; index < CLUSTER_AIR_TARGET_COUNT; ++index) {
+        const themed_image_t *source = &selector_sources[index];
+        ESP_ERROR_CHECK(side_image_init(&selector_images[index], source->width,
+                                        source->height, source->classic,
+                                        source->graphite));
+    }
+    for (size_t index = 0; index < PRESSED_IMAGE_COUNT; ++index) {
+        const themed_image_t *source = &pressed_sources[index];
+        ESP_ERROR_CHECK(side_image_init(&pressed_images[index], source->width,
+                                        source->height, source->classic,
+                                        source->graphite));
+    }
+
     control_background = lv_image_create(command_overlay);
-    lv_image_set_src(control_background, &control_background_image);
+    lv_image_set_src(control_background, &control_background_image.dsc);
     lv_obj_set_pos(control_background, 0, 0);
     lv_obj_set_clickable(control_background, false);
     selector_image = lv_image_create(command_overlay);
-    lv_image_set_src(selector_image, &selector_images[0]);
+    lv_image_set_src(selector_image, &selector_images[0].dsc);
     lv_obj_set_pos(selector_image, 124, 44);
     lv_obj_set_clickable(selector_image, false);
 
     for (size_t index = 0; index < PRESSED_IMAGE_COUNT; ++index) {
         lv_obj_t *image = lv_image_create(command_overlay);
         pressed_image_objects[index] = image;
-        lv_image_set_src(image, &pressed_images[index]);
+        lv_image_set_src(image, &pressed_images[index].dsc);
         lv_obj_set_pos(image, pressed_xy[index][0], pressed_xy[index][1]);
         lv_obj_set_clickable(image, false);
         lv_obj_set_hidden(image, true);
@@ -397,7 +392,8 @@ static void air_page_update(lv_timer_t *timer)
      * image follows, so a held local command keeps running. */
     if (overlay_open && current_target() != shown_target) {
         shown_target = current_target();
-        lv_image_set_src(selector_image, &selector_images[shown_target]);
+        lv_image_set_src(selector_image,
+                         &selector_images[shown_target].dsc);
     }
     lv_obj_set_hidden(command_overlay, !overlay_open);
     status_label_set(p4_status_label, online, "P4 ONLINE", "P4 OFFLINE",
@@ -437,10 +433,11 @@ void air_page_create(lv_obj_t *screen, const side_air_backend_t *air_backend)
     air_screen = screen;
     lv_obj_set_style_bg_color(screen, lv_color_black(), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, LV_PART_MAIN);
-    air_face_image.data_size = (uint32_t)(air_face_rgb565_end -
-                                          air_face_rgb565_start);
+    ESP_ERROR_CHECK(side_image_init(&air_face_image, 480, 480,
+                                    SIDE_BLOB(air_480_rgb565),
+                                    SIDE_BLOB(graphite_air_480_rgb565)));
     air_background = lv_image_create(screen);
-    lv_image_set_src(air_background, &air_face_image);
+    lv_image_set_src(air_background, &air_face_image.dsc);
     lv_obj_center(air_background);
     lv_obj_set_clickable(air_background, false);
 
@@ -508,21 +505,18 @@ void air_page_create(lv_obj_t *screen, const side_air_backend_t *air_backend)
 
 void air_page_set_graphite(bool graphite)
 {
-    const size_t theme = graphite ? CLUSTER_THEME_GRAPHITE
-                                  : CLUSTER_THEME_CLASSIC;
-    air_face_image.data = graphite ? graphite_air_face_rgb565_start
-                                   : air_face_rgb565_start;
-    control_background_image.data = graphite ? graphite_control_480_bg_start
-                                             : control_480_bg_start;
+    side_image_select(&air_face_image, graphite);
+    side_image_select(&control_background_image, graphite);
     for (size_t index = 0; index < CLUSTER_AIR_TARGET_COUNT; ++index) {
-        selector_images[index].data = selector_data[theme][index];
+        side_image_select(&selector_images[index], graphite);
     }
     for (size_t index = 0; index < PRESSED_IMAGE_COUNT; ++index) {
-        pressed_images[index].data = pressed_data[theme][index];
-        lv_image_set_src(pressed_image_objects[index], &pressed_images[index]);
+        side_image_select(&pressed_images[index], graphite);
+        lv_obj_invalidate(pressed_image_objects[index]);
     }
-    lv_image_set_src(air_background, &air_face_image);
-    lv_image_set_src(control_background, &control_background_image);
+    lv_obj_invalidate(air_background);
+    lv_obj_invalidate(control_background);
+    lv_obj_invalidate(selector_image);
     for (size_t index = 0; index < CORNER_COUNT; ++index) {
         lv_obj_set_hidden(corner_arcs[index], !graphite);
     }

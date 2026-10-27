@@ -2,24 +2,15 @@
 
 #include <stdint.h>
 
-extern const uint8_t climate_480_rgb565_start[]
-    asm("_binary_climate_480_rgb565_bin_start");
-extern const uint8_t graphite_climate_480_rgb565_start[]
-    asm("_binary_graphite_climate_480_rgb565_bin_start");
+#include "esp_err.h"
+#include "side_image.h"
+
+SIDE_BLOB_DECLARE(climate_480_rgb565);
+SIDE_BLOB_DECLARE(graphite_climate_480_rgb565);
 
 static lv_obj_t *offline_overlay;
 static lv_obj_t *climate_background;
-static lv_image_dsc_t climate_image = {
-    .header = {
-        .magic = LV_IMAGE_HEADER_MAGIC,
-        .cf = LV_COLOR_FORMAT_RGB565,
-        .w = 480,
-        .h = 480,
-        .stride = 960,
-    },
-    .data_size = 480U * 480U * 2U,
-    .data = climate_480_rgb565_start,
-};
+static side_image_t climate_image;
 
 lv_obj_t *climate_display_create(void)
 {
@@ -27,8 +18,11 @@ lv_obj_t *climate_display_create(void)
     lv_obj_set_style_bg_color(screen, lv_color_black(), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, LV_PART_MAIN);
 
+    ESP_ERROR_CHECK(side_image_init(&climate_image, 480, 480,
+                                    SIDE_BLOB(climate_480_rgb565),
+                                    SIDE_BLOB(graphite_climate_480_rgb565)));
     climate_background = lv_image_create(screen);
-    lv_image_set_src(climate_background, &climate_image);
+    lv_image_set_src(climate_background, &climate_image.dsc);
     lv_obj_center(climate_background);
     lv_obj_set_clickable(climate_background, false);
 
@@ -52,9 +46,7 @@ lv_obj_t *climate_display_create(void)
 
 void climate_display_set_graphite(bool graphite)
 {
-    climate_image.data = graphite ? graphite_climate_480_rgb565_start
-                                  : climate_480_rgb565_start;
-    lv_image_set_src(climate_background, &climate_image);
+    side_image_select(&climate_image, graphite);
     lv_obj_invalidate(climate_background);
 }
 

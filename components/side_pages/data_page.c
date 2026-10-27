@@ -2,16 +2,14 @@
 #include <string.h>
 
 #include "dash_fonts.h"
+#include "esp_err.h"
 #include "settings_schema.h"
+#include "side_image.h"
 #include "side_pages_internal.h"
 #include "vehicle_data.h"
 
-extern const uint8_t side_face_rgb565_start[]
-    asm("_binary_side_480_rgb565_bin_start");
-extern const uint8_t side_face_rgb565_end[]
-    asm("_binary_side_480_rgb565_bin_end");
-extern const uint8_t graphite_side_face_rgb565_start[]
-    asm("_binary_graphite_side_480_rgb565_bin_start");
+SIDE_BLOB_DECLARE(side_480_rgb565);
+SIDE_BLOB_DECLARE(graphite_side_480_rgb565);
 
 #define COLOR_WHITE 0xECECE7U
 #define COLOR_ORANGE 0xE81E1EU
@@ -64,16 +62,7 @@ static cluster_left_settings_t settings = {
     },
 };
 
-static lv_image_dsc_t face_image = {
-    .header = {
-        .magic = LV_IMAGE_HEADER_MAGIC,
-        .cf = LV_COLOR_FORMAT_RGB565,
-        .w = 480,
-        .h = 480,
-        .stride = 960,
-    },
-    .data = side_face_rgb565_start,
-};
+static side_image_t face_image;
 
 static bool graphite_theme(void)
 {
@@ -244,10 +233,11 @@ static void data_page_create(lv_obj_t *screen)
 {
     lv_obj_set_style_bg_color(screen, lv_color_black(), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, LV_PART_MAIN);
-    face_image.data_size = (uint32_t)(side_face_rgb565_end -
-                                      side_face_rgb565_start);
+    ESP_ERROR_CHECK(side_image_init(&face_image, 480, 480,
+                                    SIDE_BLOB(side_480_rgb565),
+                                    SIDE_BLOB(graphite_side_480_rgb565)));
     background = lv_image_create(screen);
-    lv_image_set_src(background, &face_image);
+    lv_image_set_src(background, &face_image.dsc);
     lv_obj_center(background);
     lv_obj_set_clickable(background, false);
 
@@ -295,9 +285,7 @@ static void data_page_apply_settings(const cluster_left_settings_t *new_settings
                sizeof(settings.value_channels));
     }
     const bool graphite = graphite_theme();
-    face_image.data = graphite ? graphite_side_face_rgb565_start
-                               : side_face_rgb565_start;
-    lv_image_set_src(background, &face_image);
+    side_image_select(&face_image, graphite);
     lv_obj_invalidate(background);
     lv_obj_set_hidden(graphite_fuel_arc, !graphite);
     lv_obj_set_hidden(graphite_water_arc, !graphite);
