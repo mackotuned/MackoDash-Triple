@@ -8,4 +8,5 @@ idf_component_register(
              side_display esp_timer vehicle_data
     EMBED_FILES "assets/side_480_rgb565.z"
         "assets/graphite_side_480_rgb565.z"
+        "assets/face_480_rgb565.z"
 )

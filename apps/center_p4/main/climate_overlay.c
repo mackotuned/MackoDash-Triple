@@ -157,6 +157,7 @@ static void render(bool online, const cluster_climate_command_t *target)
 void climate_overlay_create(lv_obj_t *screen)
 {
     overlay = center_ui_panel_create(screen, 0x0B0B0C);
+    center_ui_face_create(overlay);
     segments_create(temp_arcs, TEMP_SEGMENTS, 700, 26, -130.0f, 130.0f, 2.0f,
                     false);
     segments_create(fan_arcs, FAN_SEGMENTS, 600, 12, -110.0f, 110.0f, 4.0f,

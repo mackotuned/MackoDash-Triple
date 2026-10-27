@@ -110,6 +110,11 @@ def export_theme(theme: str) -> None:
         export(page_source, KNOB / f"{prefix}{name}.z", size=(240, 240), big_endian=True)
         exported += 1
 
+    # Textured backdrop for the pages the firmware draws itself.
+    if (source / "face_480_round.png").exists():
+        export(source / "face_480_round.png", SIDE / f"{prefix}face_480_rgb565.z", size=screen)
+        copy_png(source / "face_800_round.png", CENTER.parent / f"{prefix}face_800_round.png")
+
     # The P4 decodes PNGs itself and dithers them at boot.
     if theme != "classic":
         copy_png(source / "tach_ek_800.png", CENTER / theme / f"{prefix}tach_ek_800.png")

@@ -122,6 +122,7 @@ void air_overlay_create(lv_obj_t *screen)
     };
 
     overlay = center_ui_panel_create(screen, 0x0B0B0C);
+    center_ui_face_create(overlay);
     title = label_at("AIR RIDE", &lv_font_montserrat_24, 200, 66, 400,
                      LV_TEXT_ALIGN_CENTER);
     lv_obj_set_style_text_letter_space(title, 6, LV_PART_MAIN);

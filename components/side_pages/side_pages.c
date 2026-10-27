@@ -7,9 +7,12 @@
 #include "esp_check.h"
 #include "settings_schema.h"
 #include "side_display.h"
+#include "side_image.h"
 #include "side_pages_internal.h"
 #include "side_speedometer.h"
 #include "vehicle_data.h"
+
+SIDE_BLOB_DECLARE(face_480_rgb565);
 
 #define LOCK_TIMEOUT_MS 100
 /* Never skip showing or clearing the update screen. */
@@ -51,6 +54,9 @@ static const struct {
 };
 
 static const side_pages_config_t *config;
+/* Classic's woven face behind the pages the firmware draws itself. */
+static side_image_t classic_face;
+static lv_obj_t *face_backdrops[PAGE_COUNT];
 static lv_obj_t *screens[PAGE_COUNT];
 static side_page_t page;
 static bool page_transitioning;
@@ -170,6 +176,23 @@ void side_pages_create(lv_obj_t *screen, void *context)
     screens[PAGE_CLIMATE] = lv_obj_create(NULL);
     climate_page_create(screens[PAGE_CLIMATE], config->climate);
 
+    static const side_page_t drawn_pages[] = {
+        PAGE_GAUGES, PAGE_PEAKS, PAGE_TIMER, PAGE_PRESSURE, PAGE_AIR_RIDE,
+        PAGE_CLIMATE,
+    };
+    if (side_image_init(&classic_face, 480, 480, SIDE_BLOB(face_480_rgb565),
+                        SIDE_BLOB(face_480_rgb565)) == ESP_OK) {
+        for (size_t index = 0; index < sizeof(drawn_pages) / sizeof(drawn_pages[0]);
+             ++index) {
+            lv_obj_t *backdrop = lv_image_create(screens[drawn_pages[index]]);
+            lv_image_set_src(backdrop, &classic_face.dsc);
+            lv_obj_set_pos(backdrop, 0, 0);
+            lv_obj_set_clickable(backdrop, false);
+            lv_obj_move_background(backdrop);
+            face_backdrops[drawn_pages[index]] = backdrop;
+        }
+    }
+
     for (size_t index = 0; index < PAGE_COUNT; ++index) {
         lv_obj_add_event_cb(screens[index], page_swipe_event,
                             LV_EVENT_GESTURE_LEFT, NULL);
@@ -217,6 +240,11 @@ void side_pages_apply_settings(const cluster_left_settings_t *settings)
     offline_rgb = settings->offline_rgb;
     for (size_t index = 0; index < DATA_PAGE_COUNT; ++index) {
         data_pages[index]->apply_settings(settings, config->display);
+    }
+    for (size_t index = 0; index < PAGE_COUNT; ++index) {
+        if (face_backdrops[index]) {
+            lv_obj_set_hidden(face_backdrops[index], graphite);
+        }
     }
     air_page_set_graphite(graphite);
     pressure_page_apply_settings(settings);

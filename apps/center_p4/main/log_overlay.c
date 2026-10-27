@@ -26,6 +26,7 @@ void log_overlay_create(lv_obj_t *screen)
         "ETHANOL HZ", "ETHANOL DUTY", "ETHANOL %", "FRAME MASK",
     };
     overlay = center_ui_panel_create(screen, 0x111113);
+    center_ui_face_create(overlay);
 
     lv_obj_t *title = center_ui_label_create(
         overlay, "HONDATA LOG", &lv_font_montserrat_48, 0xECECE7);

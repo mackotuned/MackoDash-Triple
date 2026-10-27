@@ -185,6 +185,7 @@ static void apply_settings_locked(void)
     }
     air_overlay_set_theme(theme);
     climate_overlay_set_theme(theme);
+    center_ui_face_set_visible(!graphite);
     lv_obj_set_hidden(rpm_needle, graphite);
     lv_obj_set_hidden(rpm_needle_hub, graphite);
     for (size_t index = 0; index < RPM_GLOW_LAYER_COUNT; ++index) {

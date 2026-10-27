@@ -12,6 +12,15 @@
 
 static const char *TAG = "center_ui";
 
+extern const uint8_t face_800_png_start[] asm("_binary_face_800_round_png_start");
+extern const uint8_t face_800_png_end[] asm("_binary_face_800_round_png_end");
+
+#define FACE_BACKDROP_MAX 4U
+static lv_image_dsc_t classic_face;
+static bool classic_face_ready;
+static lv_obj_t *face_backdrops[FACE_BACKDROP_MAX];
+static size_t face_backdrop_count;
+
 const center_palette_t *center_palette(size_t theme)
 {
     static const center_palette_t palettes[CLUSTER_THEME_COUNT] = {
@@ -149,6 +158,32 @@ void center_ui_flatten_to_rgb565(lv_image_dsc_t *descriptor)
         .data_size = stride * height,
         .data = pixels,
     };
+}
+
+lv_obj_t *center_ui_face_create(lv_obj_t *parent)
+{
+    if (!classic_face_ready) {
+        center_ui_png_init(&classic_face, face_800_png_start, face_800_png_end,
+                           800, 800);
+        center_ui_flatten_to_rgb565(&classic_face);
+        classic_face_ready = true;
+    }
+    lv_obj_t *backdrop = lv_image_create(parent);
+    lv_image_set_src(backdrop, &classic_face);
+    lv_obj_set_pos(backdrop, 0, 0);
+    lv_obj_set_clickable(backdrop, false);
+    lv_obj_move_background(backdrop);
+    if (face_backdrop_count < FACE_BACKDROP_MAX) {
+        face_backdrops[face_backdrop_count++] = backdrop;
+    }
+    return backdrop;
+}
+
+void center_ui_face_set_visible(bool visible)
+{
+    for (size_t index = 0; index < face_backdrop_count; ++index) {
+        lv_obj_set_hidden(face_backdrops[index], !visible);
+    }
 }
 
 void center_ui_theme_image_set_active(lv_obj_t *image, bool active)

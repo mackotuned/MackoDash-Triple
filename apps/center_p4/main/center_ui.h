@@ -40,5 +40,10 @@ void center_ui_png_init(lv_image_dsc_t *descriptor, const uint8_t *start,
  * copies. Leaves the PNG descriptor in place if decoding fails. */
 void center_ui_flatten_to_rgb565(lv_image_dsc_t *descriptor);
 
+/* Classic's woven face as the backdrop of a full-screen view; decoded once
+ * and shared. Shown only while the classic theme is active. */
+lv_obj_t *center_ui_face_create(lv_obj_t *parent);
+void center_ui_face_set_visible(bool visible);
+
 /* Theme variants are separate image objects; only the active one is shown. */
 void center_ui_theme_image_set_active(lv_obj_t *image, bool active);
