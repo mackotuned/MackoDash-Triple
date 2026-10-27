@@ -24,6 +24,8 @@ static hondata_state_t decoded_state;
 static hondata_can_diagnostics_t diagnostics;
 static TaskHandle_t can_task_handle;
 static uint32_t last_valid_frame_ms;
+/* Tried first on every rescan so a dropout reconnects quickly. */
+static size_t last_bitrate_index;
 
 static uint32_t now_ms(void)
 {
@@ -91,10 +93,10 @@ static void refresh_driver_diagnostics(void)
     portEXIT_CRITICAL(&state_lock);
 }
 
-static esp_err_t start_driver(uint32_t bitrate)
+static esp_err_t start_driver(uint32_t bitrate, twai_mode_t mode)
 {
     const twai_general_config_t general = TWAI_GENERAL_CONFIG_DEFAULT(
-        CLUSTER_CENTER_CAN_TX_GPIO, CLUSTER_CENTER_CAN_RX_GPIO, TWAI_MODE_NORMAL);
+        CLUSTER_CENTER_CAN_TX_GPIO, CLUSTER_CENTER_CAN_RX_GPIO, mode);
     const twai_timing_config_t timing = timing_for_bitrate(bitrate);
     const twai_filter_config_t filter = TWAI_FILTER_CONFIG_ACCEPT_ALL();
 
@@ -121,9 +123,13 @@ static void stop_driver(void)
     }
 }
 
+/* Probing listens only. A controller in normal mode at the wrong bitrate
+ * answers every frame with error frames; with the car already running that
+ * can drive the Hondata's CAN controller bus-off, after which it goes
+ * silent and no bitrate ever hears it. */
 static bool probe_bitrate(uint32_t bitrate)
 {
-    if (start_driver(bitrate) != ESP_OK) {
+    if (start_driver(bitrate, TWAI_MODE_LISTEN_ONLY) != ESP_OK) {
         return false;
     }
 
@@ -136,6 +142,11 @@ static bool probe_bitrate(uint32_t bitrate)
             valid_frames++;
             if (valid_frames >= 2U) {
                 ESP_LOGI(TAG, "Hondata CAN detected at %" PRIu32 " bit/s", bitrate);
+                /* Normal mode from here so the dash acknowledges frames. */
+                stop_driver();
+                if (start_driver(bitrate, TWAI_MODE_NORMAL) != ESP_OK) {
+                    return false;
+                }
                 set_controller_state(HONDATA_CAN_RUNNING, bitrate);
                 return true;
             }
@@ -211,11 +222,13 @@ static void hondata_can_task(void *argument)
         scan_pass++;
         set_controller_state(HONDATA_CAN_SCANNING, 0U);
         bool detected = false;
-        for (size_t index = 0;
-             index < sizeof(can_bitrates) / sizeof(can_bitrates[0]); ++index) {
+        const size_t count = sizeof(can_bitrates) / sizeof(can_bitrates[0]);
+        for (size_t step = 0; step < count; ++step) {
+            const size_t index = (last_bitrate_index + step) % count;
             const uint32_t bitrate = can_bitrates[index];
             if (probe_bitrate(bitrate)) {
                 detected = true;
+                last_bitrate_index = index;
                 receive_until_stale(bitrate);
                 stop_driver();
                 break;
