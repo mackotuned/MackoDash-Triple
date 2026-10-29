@@ -22,6 +22,7 @@
 #include "freertos/task.h"
 #include "nvs.h"
 #include "nvs_flash.h"
+#include "odometer.h"
 #include "ota_service.h"
 #include "theme_service.h"
 
@@ -691,6 +692,71 @@ static esp_err_t air_command_handler(httpd_req_t *request)
     return httpd_resp_sendstr(request, "ok");
 }
 
+/* Odometer and trip A in the distance unit of the settings (miles or km). */
+static double odometer_unit_meters(void)
+{
+    cluster_settings_t settings;
+    settings_service_get(&settings);
+    return settings.units.distance_km ? 1000.0 : 1609.344;
+}
+
+static esp_err_t send_odometer_json(httpd_req_t *request)
+{
+    const double unit = odometer_unit_meters();
+    cJSON *json = cJSON_CreateObject();
+    if (!json) return httpd_resp_send_500(request);
+    cJSON_AddNumberToObject(json, "odometer", (double)odometer_get_meters() / unit);
+    cJSON_AddNumberToObject(json, "trip", (double)odometer_get_trip_a_meters() / unit);
+    cJSON_AddBoolToObject(json, "km", unit == 1000.0);
+    char *body = cJSON_PrintUnformatted(json);
+    cJSON_Delete(json);
+    if (!body) return httpd_resp_send_500(request);
+    httpd_resp_set_type(request, "application/json");
+    const esp_err_t error = httpd_resp_sendstr(request, body);
+    free(body);
+    return error;
+}
+
+static esp_err_t odometer_get_handler(httpd_req_t *request)
+{
+    set_common_headers(request);
+    return send_odometer_json(request);
+}
+
+/* {"action":"reset_trip"} or {"action":"set","value":<whole miles or km>} */
+static esp_err_t odometer_post_handler(httpd_req_t *request)
+{
+    set_common_headers(request);
+    if (request->content_len <= 0 || request->content_len > 96) {
+        return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "Invalid body");
+    }
+    char body[97];
+    const int received = httpd_req_recv(request, body, request->content_len);
+    if (received != request->content_len) {
+        return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "Incomplete body");
+    }
+    body[received] = '\0';
+    cJSON *json = cJSON_Parse(body);
+    const cJSON *action = json ? cJSON_GetObjectItemCaseSensitive(json, "action") : NULL;
+    const cJSON *value = json ? cJSON_GetObjectItemCaseSensitive(json, "value") : NULL;
+    esp_err_t error = ESP_ERR_INVALID_ARG;
+    if (cJSON_IsString(action) && strcmp(action->valuestring, "reset_trip") == 0) {
+        error = odometer_reset_trip_a();
+    } else if (cJSON_IsString(action) && strcmp(action->valuestring, "set") == 0 &&
+               cJSON_IsNumber(value) && value->valuedouble >= 0.0 &&
+               value->valuedouble <= 999999.0) {
+        error = odometer_set_meters(
+            (uint64_t)(value->valuedouble * odometer_unit_meters() + 0.5));
+    }
+    cJSON_Delete(json);
+    if (error == ESP_ERR_INVALID_ARG) {
+        return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST,
+                                   "Expected reset_trip, or set with 0-999999");
+    }
+    if (error != ESP_OK) return httpd_resp_send_500(request);
+    return send_odometer_json(request);
+}
+
 static esp_err_t dash_action_handler(httpd_req_t *request)
 {
     set_common_headers(request);
@@ -893,7 +959,7 @@ static esp_err_t start_http(void)
 {
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.stack_size = 8192;
-    config.max_uri_handlers = 22;  /* 12 here, 6 OTA and diagnostics, 2 theme */
+    config.max_uri_handlers = 24;  /* 14 here, 6 OTA and diagnostics, 2 theme */
     /* httpd needs max_open_sockets + 3 LWIP sockets, and the DNS server and
      * cluster UDP link hold more. With the default CONFIG_LWIP_MAX_SOCKETS=10,
      * the stock value (7) leaves accept() failing under load. 5 fits; with
@@ -914,6 +980,8 @@ static esp_err_t start_http(void)
         {.uri = "/api/climate/state", .method = HTTP_GET, .handler = climate_state_handler},
         {.uri = "/api/climate/command", .method = HTTP_POST, .handler = climate_command_handler},
         {.uri = "/api/dash/action", .method = HTTP_POST, .handler = dash_action_handler},
+        {.uri = "/api/odometer", .method = HTTP_GET, .handler = odometer_get_handler},
+        {.uri = "/api/odometer", .method = HTTP_POST, .handler = odometer_post_handler},
         {.uri = "/apple-touch-icon.png", .method = HTTP_GET, .handler = icon_get_handler},
         {.uri = "/apple-touch-icon-precomposed.png", .method = HTTP_GET, .handler = icon_get_handler},
         {.uri = "/manifest.json", .method = HTTP_GET, .handler = manifest_get_handler},

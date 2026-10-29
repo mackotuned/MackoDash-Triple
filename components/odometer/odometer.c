@@ -5,6 +5,8 @@
 #include "esp_check.h"
 #include "esp_crc.h"
 #include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "nvs.h"
 #include "nvs_flash.h"
 
@@ -36,6 +38,12 @@ static uint32_t last_sample_time_ms;
 static uint32_t current_version;
 static bool use_slot_a = true;
 static bool initialized;
+/* The main loop counts distance and saves; the phone sets the odometer and
+ * resets trips from the web server task; the display reads. One lock keeps
+ * the 64-bit counters and the NVS writes consistent. */
+static SemaphoreHandle_t odo_lock;
+
+#define LOCKED(expression)                         do {                                               xSemaphoreTake(odo_lock, portMAX_DELAY);         expression;                                    xSemaphoreGive(odo_lock);                  } while (0)
 
 static uint32_t record_crc(const odometer_record_t *record)
 {
@@ -85,6 +93,8 @@ static esp_err_t save_trip(const char *key, uint64_t meters,
 
 esp_err_t odometer_init(void)
 {
+    odo_lock = xSemaphoreCreateMutex();
+    if (!odo_lock) return ESP_ERR_NO_MEM;
     esp_err_t error = nvs_flash_init();
     if (error == ESP_ERR_NVS_NO_FREE_PAGES ||
         error == ESP_ERR_NVS_NEW_VERSION_FOUND) {
@@ -163,12 +173,14 @@ void odometer_update(uint16_t speed_tenths_kph, bool speed_valid,
         return;
     }
 
-    distance_remainder += (uint64_t)speed_tenths_kph * elapsed_ms;
-    const uint64_t whole_meters = distance_remainder / ODO_DISTANCE_DIVISOR;
-    distance_remainder %= ODO_DISTANCE_DIVISOR;
-    total_meters += whole_meters;
-    trip_a_meters += whole_meters;
-    trip_b_meters += whole_meters;
+    LOCKED({
+        distance_remainder += (uint64_t)speed_tenths_kph * elapsed_ms;
+        const uint64_t whole_meters = distance_remainder / ODO_DISTANCE_DIVISOR;
+        distance_remainder %= ODO_DISTANCE_DIVISOR;
+        total_meters += whole_meters;
+        trip_a_meters += whole_meters;
+        trip_b_meters += whole_meters;
+    });
 }
 
 esp_err_t odometer_periodic_save(void)
@@ -177,17 +189,19 @@ esp_err_t odometer_periodic_save(void)
         return ESP_ERR_INVALID_STATE;
     }
     esp_err_t error = ESP_OK;
-    if (total_meters - last_saved_meters >= ODO_SAVE_INTERVAL_METERS) {
-        error = save_total();
-    }
-    if (error == ESP_OK &&
-        trip_a_meters - trip_a_last_saved >= ODO_SAVE_INTERVAL_METERS) {
-        error = save_trip(TRIP_A_KEY, trip_a_meters, &trip_a_last_saved);
-    }
-    if (error == ESP_OK &&
-        trip_b_meters - trip_b_last_saved >= ODO_SAVE_INTERVAL_METERS) {
-        error = save_trip(TRIP_B_KEY, trip_b_meters, &trip_b_last_saved);
-    }
+    LOCKED({
+        if (total_meters - last_saved_meters >= ODO_SAVE_INTERVAL_METERS) {
+            error = save_total();
+        }
+        if (error == ESP_OK &&
+            trip_a_meters - trip_a_last_saved >= ODO_SAVE_INTERVAL_METERS) {
+            error = save_trip(TRIP_A_KEY, trip_a_meters, &trip_a_last_saved);
+        }
+        if (error == ESP_OK &&
+            trip_b_meters - trip_b_last_saved >= ODO_SAVE_INTERVAL_METERS) {
+            error = save_trip(TRIP_B_KEY, trip_b_meters, &trip_b_last_saved);
+        }
+    });
     return error;
 }
 
@@ -196,26 +210,40 @@ esp_err_t odometer_force_save(void)
     if (!initialized) {
         return ESP_ERR_INVALID_STATE;
     }
-    ESP_RETURN_ON_ERROR(save_total(), TAG, "Total save failed");
-    ESP_RETURN_ON_ERROR(save_trip(TRIP_A_KEY, trip_a_meters,
-                                  &trip_a_last_saved),
-                        TAG, "Trip A save failed");
-    return save_trip(TRIP_B_KEY, trip_b_meters, &trip_b_last_saved);
+    esp_err_t error;
+    LOCKED({
+        error = save_total();
+        if (error == ESP_OK) {
+            error = save_trip(TRIP_A_KEY, trip_a_meters, &trip_a_last_saved);
+        }
+        if (error == ESP_OK) {
+            error = save_trip(TRIP_B_KEY, trip_b_meters, &trip_b_last_saved);
+        }
+    });
+    return error;
+}
+
+static uint64_t read_locked(const uint64_t *value)
+{
+    if (!odo_lock) return *value;
+    uint64_t copy;
+    LOCKED(copy = *value);
+    return copy;
 }
 
 uint64_t odometer_get_meters(void)
 {
-    return total_meters;
+    return read_locked(&total_meters);
 }
 
 uint64_t odometer_get_trip_a_meters(void)
 {
-    return trip_a_meters;
+    return read_locked(&trip_a_meters);
 }
 
 uint64_t odometer_get_trip_b_meters(void)
 {
-    return trip_b_meters;
+    return read_locked(&trip_b_meters);
 }
 
 esp_err_t odometer_set_meters(uint64_t meters)
@@ -223,9 +251,14 @@ esp_err_t odometer_set_meters(uint64_t meters)
     if (!initialized) {
         return ESP_ERR_INVALID_STATE;
     }
-    total_meters = meters;
-    distance_remainder = 0U;
-    return save_total();
+    esp_err_t error;
+    LOCKED({
+        total_meters = meters;
+        distance_remainder = 0U;
+        error = save_total();
+    });
+    ESP_LOGI(TAG, "Odometer set to %" PRIu64 " meters", meters);
+    return error;
 }
 
 esp_err_t odometer_reset_trip_a(void)
@@ -233,8 +266,12 @@ esp_err_t odometer_reset_trip_a(void)
     if (!initialized) {
         return ESP_ERR_INVALID_STATE;
     }
-    trip_a_meters = 0U;
-    return save_trip(TRIP_A_KEY, trip_a_meters, &trip_a_last_saved);
+    esp_err_t error;
+    LOCKED({
+        trip_a_meters = 0U;
+        error = save_trip(TRIP_A_KEY, trip_a_meters, &trip_a_last_saved);
+    });
+    return error;
 }
 
 esp_err_t odometer_reset_trip_b(void)
@@ -242,6 +279,10 @@ esp_err_t odometer_reset_trip_b(void)
     if (!initialized) {
         return ESP_ERR_INVALID_STATE;
     }
-    trip_b_meters = 0U;
-    return save_trip(TRIP_B_KEY, trip_b_meters, &trip_b_last_saved);
+    esp_err_t error;
+    LOCKED({
+        trip_b_meters = 0U;
+        error = save_trip(TRIP_B_KEY, trip_b_meters, &trip_b_last_saved);
+    });
+    return error;
 }

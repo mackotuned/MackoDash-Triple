@@ -120,7 +120,7 @@ svg{display:block}
 .seg button{min-width:58px;height:48px;padding:0 12px;font:700 13px/1 var(--f-disp);letter-spacing:.1em;color:var(--muted);border-left:1px solid var(--line2);text-transform:uppercase}
 .seg button:first-child{border-left:0}
 .seg button.on{background:var(--acc);color:var(--acc-ink)}
-.seg.wide{display:flex;width:100%}.seg.wide button{flex:1;min-width:0;padding:0 4px}
+.seg.wide{display:flex;width:100%}.seg.wide button{flex:1;min-width:0;padding:0 4px;font-size:12px;letter-spacing:.04em;overflow:hidden;text-overflow:ellipsis}
 .stp{display:flex;align-items:center;flex:none;border:1px solid var(--line2);border-radius:8px;background:#0d0d0f}
 .stp button{width:52px;height:52px;font:400 28px/1 var(--f-body)}
 .stp button:active{background:var(--acc)}
@@ -436,6 +436,12 @@ html.graphite .remote{background:linear-gradient(165deg,#1b1f24,#121418)}
 .pick button span{margin-top:6px;font:700 12px/1 var(--f-disp);letter-spacing:.08em;text-transform:uppercase}
 .pick button.on{border-color:var(--acc);background:var(--acc-tint)}
 .pick-opts{margin-top:8px}
+.numin{width:150px;height:48px;padding:0 12px;border:1px solid var(--line2);border-radius:8px;background:#0d0d0f;
+  font:700 italic 20px/1 var(--f-disp);color:var(--ink);font-variant-numeric:tabular-nums}
+.odo-row{display:flex;align-items:center}
+.odo-row .btn{margin-left:8px}
+.odo-val{font:800 italic 26px/1 var(--f-disp);font-variant-numeric:tabular-nums}
+.odo-val small{font-size:13px;color:var(--muted);margin-left:4px;font-style:normal}
 </style>
 </head>
 <body>
@@ -1686,6 +1692,49 @@ function buildPopups(p) {
 }
 
 // ======================================================================
+// Settings › Vehicle & system: odometer and trip
+// ======================================================================
+/* GET /api/odometer -> {"odometer": n, "trip": n, "km": bool}, in miles or km;
+   POST {"action":"reset_trip"} or {"action":"set","value": whole miles/km}. */
+function buildOdometer(p) {
+  var odo = h('span', { class: 'odo-val', text: '--' }), trip = h('span', { class: 'odo-val', text: '--' });
+  var unit = 'mi';
+  function show(j) {
+    if (!j) return;
+    unit = j.km ? 'km' : 'mi';
+    odo.replaceChildren(document.createTextNode(Math.floor(j.odometer).toLocaleString()), h('small', { text: unit }));
+    trip.replaceChildren(document.createTextNode((Math.floor(j.trip * 10) / 10).toFixed(1)), h('small', { text: unit }));
+  }
+  function load() { request('GET', '/api/odometer', null, 2500).then(function (r) { if (r.ok) show(r.json); }); }
+  function send(body, done) {
+    request('POST', '/api/odometer', body, 3500).then(function (r) {
+      if (r.ok) { show(r.json); toast(done); } else toast(r.status === 400 ? 'Enter 0 to 999,999' : 'Not saved · no link to the dash', true);
+    });
+  }
+  var resetBtn = h('button', { class: 'btn', text: 'Reset trip' });
+  resetBtn.addEventListener('click', function () {
+    confirmBox('Reset the trip?', 'Trip A goes back to 0.0.', function () { send({ action: 'reset_trip' }, 'Trip reset'); });
+  });
+  var input = h('input', { class: 'numin', type: 'number', inputmode: 'numeric', min: 0, max: 999999, step: 1, placeholder: 'e.g. 152340', 'aria-label': 'New odometer reading' });
+  var setBtn = h('button', { class: 'btn red', text: 'Set' });
+  setBtn.addEventListener('click', function () {
+    var v = Math.floor(Number(input.value));
+    if (input.value === '' || !(v >= 0 && v <= 999999)) { toast('Enter 0 to 999,999', true); return; }
+    confirmBox('Set the odometer to ' + v.toLocaleString() + ' ' + unit + '?',
+      'This replaces the stored mileage on the dash. It cannot be undone.', function () {
+        send({ action: 'set', value: v }, 'Odometer set'); input.value = '';
+      });
+  });
+  p.appendChild(card('Odometer & trip', [
+    row('Odometer', null, odo),
+    row('Trip A', null, h('div', { class: 'odo-row' }, [trip, resetBtn])),
+    row('Set odometer', 'Whole miles or km, as set in Display › Units', h('div', { class: 'odo-row' }, [input, setBtn]))
+  ]));
+  load();
+  setInterval(function () { if (S.page === 'settings' && !document.hidden) load(); }, 3000);
+}
+
+// ======================================================================
 // Settings: a menu of pages
 // ======================================================================
 var SUB_ICON = {
@@ -1701,7 +1750,7 @@ var SUBS = [
   ['warnings', 'Warnings', 'Caution and critical limits', buildWarnings],
   ['popups', 'Dash pop-ups', 'What the center shows when you change things', buildPopups],
   ['airset', 'Air Ride setup', 'Compressor and presets', buildAirSetup],
-  ['system', 'Vehicle & system', 'CAN source, logging, updates, reset', buildSystem]
+  ['system', 'Vehicle & system', 'Odometer, CAN source, logging, updates, reset', function (p) { buildOdometer(p); buildSystem(p); }]
 ];
 var subEls = {}, subBtns = {}, setEl = null;
 function buildSettings(p) {
