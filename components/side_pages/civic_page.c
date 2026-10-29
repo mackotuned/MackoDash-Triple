@@ -18,6 +18,7 @@
 
 #define FRAME_MS 16U
 #define NEEDLE_FILTER_MS 90.0f
+#define SPEEDO_SPRING_MS 110.0f /* see gauge_spring_t */
 #define FACE_BYTES (480U * 480U * 2U)
 
 typedef struct {
@@ -28,6 +29,8 @@ typedef struct {
     float start_deg, sweep_deg; /* angle = start + sweep * value / maximum */
     float maximum;
     gauge_filter_t filter;
+    gauge_spring_t spring; /* used instead of filter when springy */
+    bool springy;
     float target;
     int32_t shown; /* tenths of a degree last drawn */
 } civic_gauge_t;
@@ -70,8 +73,11 @@ static void gauge_restyle(civic_gauge_t *gauge)
 static void gauge_frame(civic_gauge_t *gauge, uint32_t now_ms)
 {
     if (!gauge->created) return;
-    float value = gauge_filter_update(&gauge->filter, gauge->target, now_ms,
-                                      NEEDLE_FILTER_MS);
+    float value = gauge->springy
+        ? gauge_spring_update(&gauge->spring, gauge->target, now_ms,
+                              SPEEDO_SPRING_MS)
+        : gauge_filter_update(&gauge->filter, gauge->target, now_ms,
+                              NEEDLE_FILTER_MS);
     if (value < 0.0f) value = 0.0f;
     if (value > gauge->maximum) value = gauge->maximum;
     const float degrees = gauge->start_deg +
@@ -93,14 +99,15 @@ static void civic_frame(lv_timer_t *timer)
     gauge_frame(&temp, now_ms);
 }
 
-/* The Classic water gauge's scale: empty at 60 F, the middle at 185 F,
- * full at 225 F (see water_segment_count in data_page.c). */
+/* Empty at 60 F, rising to dead centre at 180 F, held there through normal
+ * running until 199 F, then up to full at 225 F. */
 static float temp_level(int16_t tenths_c)
 {
     const float f = (float)side_tenths_c_to_tenths_f(tenths_c) / 10.0f;
     if (f <= 60.0f) return 0.0f;
-    if (f <= 185.0f) return (f - 60.0f) / 125.0f * 50.0f;
-    if (f < 225.0f) return 50.0f + (f - 185.0f) / 40.0f * 50.0f;
+    if (f <= 180.0f) return (f - 60.0f) / 120.0f * 50.0f;
+    if (f < 199.0f) return 50.0f;
+    if (f < 225.0f) return 50.0f + (f - 199.0f) / 26.0f * 50.0f;
     return 100.0f;
 }
 
@@ -122,6 +129,7 @@ lv_obj_t *civic_page_create(cluster_display_target_t display)
         gauge_create(&speedo, 240, 240, trim->speedo_length, trim->speedo_tail,
                      trim->speedo_start_deg, trim->speedo_sweep_deg,
                      trim->speedo_max_mph * 10.0f, 9);
+        speedo.springy = true; /* speed comes in whole km/h steps */
     } else {
         /* Fuel is drawn as the empty fraction (F at the top of its scale). */
         gauge_create(&fuel, CIVIC_EK_FUEL_X, CIVIC_EK_POD_Y, CIVIC_EK_POD_LENGTH,

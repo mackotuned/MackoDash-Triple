@@ -18,7 +18,7 @@ SIDE_BLOB_DECLARE(graphite_speedo_480_rgb565);
 #define SPEEDOMETER_SCALE_MAX (SPEEDOMETER_MAX_MPH * 10U)
 #define SPEEDOMETER_NEEDLE_LENGTH 218
 #define SPEEDOMETER_FRAME_MS 16U
-#define SPEEDOMETER_FILTER_MS 90.0f
+#define SPEEDOMETER_SPRING_MS 110.0f
 #define SPEEDOMETER_GRAPHITE_RGB 0x5EC8F2U
 
 static const lv_coord_t classic_diameters[SPEEDOMETER_GLOW_LAYER_COUNT] = {
@@ -33,7 +33,7 @@ static gauge_needle_t speedometer_needle;
 static lv_obj_t *speedometer_background;
 static lv_obj_t *speedometer_glow_layers[SPEEDOMETER_GLOW_LAYER_COUNT];
 static lv_obj_t *speedometer_offline_border;
-static gauge_filter_t speed_filter;
+static gauge_spring_t speed_spring;
 static atomic_uint_fast16_t target_tenths_mph = ATOMIC_VAR_INIT(0U);
 static uint16_t rendered_tenths_mph;
 static bool speed_rendered;
@@ -67,11 +67,11 @@ static void speedometer_frame(lv_timer_t *timer)
     (void)timer;
     if (lv_screen_active() != speedometer_screen) return;
 
-    const float filtered = gauge_filter_update(
-        &speed_filter,
+    const float filtered = gauge_spring_update(
+        &speed_spring,
         (float)atomic_load_explicit(&target_tenths_mph, memory_order_relaxed),
-        lv_tick_get(), SPEEDOMETER_FILTER_MS);
-    const uint16_t tenths_mph = (uint16_t)lroundf(filtered);
+        lv_tick_get(), SPEEDOMETER_SPRING_MS);
+    const uint16_t tenths_mph = filtered > 0.0f ? (uint16_t)lroundf(filtered) : 0U;
     if (speed_rendered && tenths_mph == rendered_tenths_mph) return;
 
     for (size_t index = 0; index < SPEEDOMETER_GLOW_LAYER_COUNT; ++index) {
