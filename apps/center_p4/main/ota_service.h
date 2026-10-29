@@ -11,4 +11,4 @@
 esp_err_t ota_service_register(httpd_handle_t server);
 
 /* Number of URI handlers ota_service_register adds. */
-#define OTA_SERVICE_URI_COUNT 5
+#define OTA_SERVICE_URI_COUNT 6

@@ -4,6 +4,7 @@
 #include <math.h>
 #include <stdatomic.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "air_overlay.h"
 #include "climate_overlay.h"
@@ -803,6 +804,24 @@ void center_display_show_view(cluster_display_view_t view)
                           memory_order_release);
     atomic_store_explicit(&climate_view_open, view == CLUSTER_VIEW_CLIMATE,
                           memory_order_release);
+}
+
+uint8_t *center_display_snapshot(size_t *size)
+{
+    if (bsp_display_lock(1000) != ESP_OK) return NULL;
+    lv_draw_buf_t *shot = lv_snapshot_take(lv_screen_active(), LV_COLOR_FORMAT_RGB565);
+    uint8_t *copy = NULL;
+    if (shot) {
+        const size_t bytes = (size_t)shot->header.h * shot->header.stride;
+        copy = heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM);
+        if (copy) {
+            memcpy(copy, shot->data, bytes);
+            *size = bytes;
+        }
+        lv_draw_buf_destroy(shot);
+    }
+    bsp_display_unlock();
+    return copy;
 }
 
 bool center_display_first_frame(void)

@@ -893,7 +893,7 @@ static esp_err_t start_http(void)
 {
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.stack_size = 8192;
-    config.max_uri_handlers = 20;  /* 12 here plus the OTA and theme services */
+    config.max_uri_handlers = 22;  /* 12 here, 6 OTA and diagnostics, 2 theme */
     /* httpd needs max_open_sockets + 3 LWIP sockets, and the DNS server and
      * cluster UDP link hold more. With the default CONFIG_LWIP_MAX_SOCKETS=10,
      * the stock value (7) leaves accept() failing under load. 5 fits; with

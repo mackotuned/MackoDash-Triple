@@ -38,3 +38,7 @@ CONFIG_LV_USE_CLIB_MALLOC=y
 # The main loop copies the settings, writes SD logs and sends Wi-Fi
 # messages; 3.5 KB overflowed.
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=10240
+# GET /api/screen: a picture of the center screen
+CONFIG_LV_USE_SNAPSHOT=y
+# dash_fonts (Microgramma) are stored compressed
+CONFIG_LV_USE_FONT_COMPRESSED=y

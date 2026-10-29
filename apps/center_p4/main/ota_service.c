@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "cJSON.h"
+#include "center_display.h"
 #include "cluster_ota.h"
 #include "cluster_protocol.h"
 #include "cluster_wireless.h"
@@ -323,6 +324,26 @@ static esp_err_t diag_post_handler(httpd_req_t *request)
     return reply(request, NULL, true, "ok");
 }
 
+/* GET /api/screen: the center screen as raw RGB565 (little-endian),
+ * 800x800, for checking layouts without a camera. */
+static esp_err_t screen_get_handler(httpd_req_t *request)
+{
+    size_t size = 0U;
+    uint8_t *pixels = center_display_snapshot(&size);
+    if (!pixels) return httpd_resp_send_500(request);
+    httpd_resp_set_type(request, "application/octet-stream");
+    httpd_resp_set_hdr(request, "Cache-Control", "no-store");
+    httpd_resp_set_hdr(request, "Connection", "close");
+    esp_err_t error = ESP_OK;
+    for (size_t offset = 0; offset < size && error == ESP_OK; offset += 16384U) {
+        const size_t chunk = size - offset < 16384U ? size - offset : 16384U;
+        error = httpd_resp_send_chunk(request, (const char *)pixels + offset, chunk);
+    }
+    if (error == ESP_OK) error = httpd_resp_send_chunk(request, NULL, 0);
+    heap_caps_free(pixels);
+    return error;
+}
+
 static esp_err_t diag_get_handler(httpd_req_t *request)
 {
     cJSON *json = cJSON_CreateObject();
@@ -397,6 +418,7 @@ esp_err_t ota_service_register(httpd_handle_t server)
         {.uri = "/api/ota/status", .method = HTTP_GET, .handler = status_handler},
         {.uri = "/api/diag", .method = HTTP_POST, .handler = diag_post_handler},
         {.uri = "/api/diag", .method = HTTP_GET, .handler = diag_get_handler},
+        {.uri = "/api/screen", .method = HTTP_GET, .handler = screen_get_handler},
     };
     for (size_t index = 0; index < OTA_SERVICE_URI_COUNT; ++index) {
         ESP_RETURN_ON_ERROR(httpd_register_uri_handler(server, &handlers[index]),
