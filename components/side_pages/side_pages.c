@@ -496,6 +496,7 @@ void side_pages_apply_settings(const cluster_left_settings_t *settings)
     const bool graphite = settings->theme == CLUSTER_THEME_GRAPHITE;
     if (side_image_set_boost(settings->side_boost)) {
         side_palette_refresh();
+        civic_page_refresh_boost();
         lv_obj_invalidate(lv_screen_active());
     }
     offline_rgb = settings->offline_rgb;

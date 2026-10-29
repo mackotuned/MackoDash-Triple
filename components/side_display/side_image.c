@@ -128,6 +128,11 @@ bool side_image_set_boost(uint8_t boost)
     return true;
 }
 
+void side_image_boost_pixels(uint8_t *pixels, size_t size)
+{
+    apply_boost(pixels, size);
+}
+
 uint32_t side_image_boost_rgb(uint32_t rgb)
 {
     if (boost_level == 0U) return rgb & 0x00FFFFFFU;

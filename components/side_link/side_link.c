@@ -2,6 +2,8 @@
 
 #include <errno.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include <sys/stat.h>
 
 #include "cluster_ota.h"
@@ -9,6 +11,7 @@
 #include "esp_heap_caps.h"
 #include "esp_http_client.h"
 #include "esp_log.h"
+#include "esp_rom_crc.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "side_display.h"
@@ -165,12 +168,47 @@ static uint8_t *download(const char *theme, const char *name, size_t size)
     return data;
 }
 
+/* The P4's checksum of its copy, so a stale card copy is replaced after a
+ * theme update; false when the P4 cannot be asked. */
+static bool p4_crc(const char *theme, const char *name, uint32_t *crc)
+{
+    if (!cluster_wireless_ready()) return false;
+    char url[176];
+    snprintf(url, sizeof(url), "http://" CLUSTER_OTA_SERVER
+             "/api/theme/file?theme=%s&name=%s&crc=1", theme, name);
+    const esp_http_client_config_t config = {.url = url, .timeout_ms = 4000};
+    esp_http_client_handle_t client = esp_http_client_init(&config);
+    if (!client) return false;
+    char body[64] = {0};
+    bool ok = false;
+    if (esp_http_client_open(client, 0) == ESP_OK &&
+        esp_http_client_fetch_headers(client) >= 0 &&
+        esp_http_client_get_status_code(client) == 200) {
+        const int read = esp_http_client_read(client, body, sizeof(body) - 1);
+        const char *field = read > 0 ? strstr(body, "\"crc\":") : NULL;
+        if (field) {
+            *crc = (uint32_t)strtoul(field + 6, NULL, 10);
+            ok = true;
+        }
+    }
+    esp_http_client_close(client);
+    esp_http_client_cleanup(client);
+    return ok;
+}
+
 uint8_t *side_link_theme_file(const char *theme, const char *name, size_t size)
 {
     char path[128];
     snprintf(path, sizeof(path), "%s/themes/%s/%s", SIDE_SD_MOUNT_POINT, theme,
              name);
     uint8_t *data = read_card(path, size);
+    uint32_t latest;
+    if (data && p4_crc(theme, name, &latest) &&
+        latest != esp_rom_crc32_le(0U, data, size)) {
+        ESP_LOGI(TAG, "%s/%s changed on the P4; updating the card", theme, name);
+        heap_caps_free(data);
+        data = NULL;
+    }
     if (data) return data;
     data = download(theme, name, size);
     if (data) {

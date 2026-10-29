@@ -113,6 +113,8 @@ lv_obj_t *civic_page_create(cluster_display_target_t display);
 /* The face file this display loads from sd_themes/civic_ex/. */
 const char *civic_page_face_name(void);
 void civic_page_set_face(const uint8_t *pixels);
+/* Re-applies the side-display boost to the face after it changed. */
+void civic_page_refresh_boost(void);
 void civic_page_update(const cluster_vehicle_fast_t *vehicle);
 
 /* ---- Climate ------------------------------------------------------------- */

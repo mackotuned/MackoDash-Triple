@@ -73,23 +73,37 @@ static lv_obj_t *gear_caption;
 static lv_obj_t *odo_caption;
 static lv_obj_t *odo_window;
 
-/* Civic EX: the stock EK tach from the SD card, its own needle, hub and
- * odometer; no gear, shift lights or glow (per-theme by design). */
+/* Civic EX: the stock EK tach from the SD card (hub printed on it), a white
+ * needle with a tail through the hub, and drum odometer and trip counters.
+ * The needle takes the shift-stage and redline colours (and flash) from the
+ * settings, and the shift light follows its settings. Geometry is
+ * ui-mockups/themes/civic_ex/layout.json (degrees clockwise from 12). */
 #define CIVIC_RPM_MAX 8000U
-#define CIVIC_NEEDLE_LENGTH 330
+#define CIVIC_SWEEP_START_DEG (-125.0f)
+#define CIVIC_SWEEP_DEG 250.0f
+#define CIVIC_NEEDLE_LENGTH 390.0f
+#define CIVIC_NEEDLE_TAIL 80.0f
+#define CIVIC_NEEDLE_RGB 0xEEEEEAU
+#define CIVIC_ODO_CELLS 6U
+#define CIVIC_TRIP_CELLS 4U
 static struct {
     lv_obj_t *layer;
     lv_obj_t *face;
-    lv_obj_t *scale;
     lv_obj_t *needle;
-    lv_obj_t *odometer;
+    lv_point_precise_t needle_points[2];
+    lv_obj_t *odo_digits[CIVIC_ODO_CELLS];
+    lv_obj_t *trip_digits[CIVIC_TRIP_CELLS];
+    lv_obj_t *shift_led;
     lv_obj_t *missing;
     lv_image_dsc_t image;
+    uint32_t needle_rgb;
     bool loaded;
     bool active;
 } civic;
 
 static void civic_try_load(void);
+static void civic_counters_update(void);
+static lv_obj_t *led_create(lv_obj_t *screen, int32_t x_offset);
 static esp_lv_decoder_handle_t image_decoder;
 
 /* Owned by the LVGL task: a copy of the settings, refreshed when they change. */
@@ -161,22 +175,58 @@ static void set_led(lv_obj_t *led, bool active, uint32_t color,
         LV_PART_MAIN);
 }
 
+static void civic_set_rpm(uint16_t rpm, bool flash_on)
+{
+    if (!tach.valid || rpm != tach.rpm) {
+        const float clamped = rpm < CIVIC_RPM_MAX ? rpm : CIVIC_RPM_MAX;
+        const float radians = (CIVIC_SWEEP_START_DEG +
+                               CIVIC_SWEEP_DEG * clamped / CIVIC_RPM_MAX - 90.0f) *
+                              (float)M_PI / 180.0f;
+        const float dx = cosf(radians), dy = sinf(radians);
+        civic.needle_points[0] = (lv_point_precise_t){
+            400.0f - dx * CIVIC_NEEDLE_TAIL, 400.0f - dy * CIVIC_NEEDLE_TAIL};
+        civic.needle_points[1] = (lv_point_precise_t){
+            400.0f + dx * CIVIC_NEEDLE_LENGTH, 400.0f + dy * CIVIC_NEEDLE_LENGTH};
+        lv_line_set_points(civic.needle, civic.needle_points, 2);
+    }
+    /* White like the stock needle until a shift stage or the redline. */
+    uint32_t rgb = CIVIC_NEEDLE_RGB;
+    for (size_t stage = 0; stage < CLUSTER_SHIFT_STAGE_COUNT; ++stage) {
+        if (rpm >= settings.engine.shift_stage_rpm[stage]) {
+            rgb = settings.engine.shift_stage_rgb[stage];
+        }
+    }
+    if (rpm >= settings.engine.redline_rpm) rgb = settings.appearance.critical_rgb;
+    if (!flash_on) rgb = CIVIC_NEEDLE_RGB;
+    if (!tach.valid || rgb != civic.needle_rgb) {
+        lv_obj_set_style_line_color(civic.needle, lv_color_hex(rgb), LV_PART_MAIN);
+        civic.needle_rgb = rgb;
+    }
+    const bool shift_on = settings.engine.shift_light_enabled &&
+                          rpm >= settings.engine.shift_stage_rpm[0] && flash_on;
+    const uint8_t shift_brightness = settings.engine.shift_light_brightness;
+    if (!tach.valid || shift_on != tach.shift_on ||
+        shift_brightness != tach.shift_brightness) {
+        /* Only visible while lit: the stock face has no lamp there. */
+        lv_obj_set_hidden(civic.shift_led, !shift_on);
+        set_led(civic.shift_led, shift_on, SHIFT_LED_RGB, shift_brightness);
+    }
+    tach.rpm = rpm;
+    tach.shift_on = shift_on;
+    tach.shift_brightness = shift_brightness;
+    tach.valid = true;
+}
+
 static void tach_set_rpm(uint16_t rpm)
 {
-    if (civic.active) {
-        if (!tach.valid || rpm != tach.rpm) {
-            lv_scale_set_line_needle_value(
-                civic.scale, civic.needle, CIVIC_NEEDLE_LENGTH,
-                rpm < CIVIC_RPM_MAX ? rpm : CIVIC_RPM_MAX);
-        }
-        tach.rpm = rpm;
-        tach.valid = true;
-        return;
-    }
     /* At the redline the arc and shift light blink if flashing is enabled. */
     const bool flash_on = rpm < settings.engine.redline_rpm ||
         !settings.engine.redline_flash ||
         ((uptime_ms() / REDLINE_FLASH_PERIOD_MS) & 1U) == 0U;
+    if (civic.active) {
+        civic_set_rpm(rpm, flash_on);
+        return;
+    }
     const uint32_t rgb = flash_on ? tach_color_for_rpm(rpm) : REDLINE_DIM_RGB;
 
     if (!tach.valid || rpm != tach.rpm) {
@@ -348,11 +398,7 @@ static void status_update(lv_timer_t *timer)
     snprintf(text, sizeof(text), "%06" PRIu64 ".%" PRIu64,
              odometer_tenths_miles / 10ULL, odometer_tenths_miles % 10ULL);
     center_ui_label_set_text(odometer_label, text);
-    if (civic.active) {
-        snprintf(text, sizeof(text), "%06" PRIu64,
-                 (odometer_tenths_miles / 10ULL) % 1000000ULL);
-        center_ui_label_set_text(civic.odometer, text);
-    }
+    if (civic.active) civic_counters_update();
 
     char digit[4];
     center_ui_label_set_text(
@@ -455,8 +501,42 @@ static lv_obj_t *led_create(lv_obj_t *screen, int32_t x_offset)
     return led;
 }
 
-/* Geometry from ui-mockups/themes/civic_ex/layout.json: 0 rpm 125 degrees
- * left of 12 o'clock, 250 degree sweep, odometer LCD at (290,548)-(510,612). */
+/* Drum digits: one label per cell, centred in it. */
+static void counter_create(lv_obj_t **digits, size_t cells, int32_t x0,
+                           int32_t y0, int32_t x1, int32_t y1, bool inverted_last)
+{
+    const int32_t gap = 6;
+    const int32_t width = (x1 - x0 - gap * ((int32_t)cells - 1)) / (int32_t)cells;
+    for (size_t index = 0; index < cells; ++index) {
+        const bool dark = inverted_last && index + 1U == cells;
+        lv_obj_t *digit = center_ui_label_create(civic.layer, "0",
+                                                 &lv_font_montserrat_48,
+                                                 dark ? 0x141416 : 0xECECE8);
+        lv_obj_set_size(digit, width, y1 - y0);
+        lv_obj_set_pos(digit, x0 + (int32_t)index * (width + gap), y0 - 2);
+        digits[index] = digit;
+    }
+}
+
+static void counter_set(lv_obj_t **digits, size_t cells, uint64_t value)
+{
+    for (size_t index = cells; index-- > 0;) {
+        const char text[2] = {(char)('0' + value % 10ULL), '\0'};
+        center_ui_label_set_text(digits[index], text);
+        value /= 10ULL;
+    }
+}
+
+/* Odometer in whole miles (or km), trip A in tenths, per the units setting. */
+static void civic_counters_update(void)
+{
+    const uint64_t unit_m = settings.units.distance_km ? 1000ULL : 1609ULL;
+    counter_set(civic.odo_digits, CIVIC_ODO_CELLS,
+                odometer_get_meters() / unit_m);
+    counter_set(civic.trip_digits, CIVIC_TRIP_CELLS,
+                odometer_get_trip_a_meters() * 10ULL / unit_m);
+}
+
 static void civic_create(lv_obj_t *screen)
 {
     civic.layer = lv_obj_create(screen);
@@ -475,44 +555,22 @@ static void civic_create(lv_obj_t *screen)
         &lv_font_montserrat_24, 0xF2F2EE);
     lv_obj_align(civic.missing, LV_ALIGN_CENTER, 0, -160);
 
-    civic.odometer = center_ui_label_create(civic.layer, "000000",
-                                            &lv_font_montserrat_48, 0x202420);
-    lv_obj_set_width(civic.odometer, 220);
-    lv_obj_set_pos(civic.odometer, 290, 552);
+    counter_create(civic.odo_digits, CIVIC_ODO_CELLS, 262, 244, 538, 300, false);
+    counter_create(civic.trip_digits, CIVIC_TRIP_CELLS, 322, 512, 478, 560, true);
 
-    civic.scale = lv_scale_create(civic.layer);
-    lv_obj_set_size(civic.scale, 800, 800);
-    lv_obj_center(civic.scale);
-    lv_scale_set_mode(civic.scale, LV_SCALE_MODE_ROUND_INNER);
-    lv_scale_set_range(civic.scale, 0, CIVIC_RPM_MAX);
-    lv_scale_set_angle_range(civic.scale, 250);
-    lv_scale_set_rotation(civic.scale, 145);
-    lv_scale_set_total_tick_count(civic.scale, 0);
-    lv_scale_set_label_show(civic.scale, false);
-    lv_obj_set_style_bg_opa(civic.scale, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_arc_width(civic.scale, 0, LV_PART_MAIN);
-    civic.needle = lv_line_create(civic.scale);
-    lv_obj_set_style_line_width(civic.needle, 12, LV_PART_MAIN);
+    civic.shift_led = led_create(civic.layer, 0);
+    lv_obj_align(civic.shift_led, LV_ALIGN_CENTER, 0, 236);
+    lv_obj_set_hidden(civic.shift_led, true);
+
+    /* Drawn last so it passes over the printed hub and the counters. */
+    civic.needle = lv_line_create(civic.layer);
+    lv_obj_set_pos(civic.needle, 0, 0);
+    lv_obj_set_size(civic.needle, 800, 800);
+    lv_obj_set_style_line_width(civic.needle, 14, LV_PART_MAIN);
     lv_obj_set_style_line_rounded(civic.needle, true, LV_PART_MAIN);
-    lv_obj_set_style_line_color(civic.needle, lv_color_hex(0xEEEEEA),
+    civic.needle_rgb = CIVIC_NEEDLE_RGB;
+    lv_obj_set_style_line_color(civic.needle, lv_color_hex(CIVIC_NEEDLE_RGB),
                                 LV_PART_MAIN);
-    lv_scale_set_line_needle_value(civic.scale, civic.needle,
-                                   CIVIC_NEEDLE_LENGTH, 0);
-
-    lv_obj_t *hub = lv_obj_create(civic.layer);
-    lv_obj_remove_style_all(hub);
-    lv_obj_set_size(hub, 96, 96);
-    lv_obj_center(hub);
-    lv_obj_set_style_radius(hub, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(hub, lv_color_hex(0x0C0C0D), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(hub, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_t *shine = lv_obj_create(hub);
-    lv_obj_remove_style_all(shine);
-    lv_obj_set_size(shine, 30, 18);
-    lv_obj_set_pos(shine, 24, 16);
-    lv_obj_set_style_radius(shine, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(shine, lv_color_hex(0x2E2E33), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(shine, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_hidden(civic.layer, true);
 }
 

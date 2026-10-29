@@ -9,6 +9,7 @@
 #include "esp_check.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_rom_crc.h"
 
 #define THEME_FILE_MAX_BYTES (2U * 1024U * 1024U)
 #define THEME_CHUNK_BYTES 4096U
@@ -133,9 +134,27 @@ static esp_err_t download_handler(httpd_req_t *request)
         httpd_resp_send_404(request);
         return ESP_OK;
     }
-    httpd_resp_set_type(request, "application/octet-stream");
+    char query[128];
+    char unused[4];
     static char chunk[THEME_CHUNK_BYTES];
     size_t read;
+    if (httpd_req_get_url_query_str(request, query, sizeof(query)) == ESP_OK &&
+        httpd_query_key_value(query, "crc", unused, sizeof(unused)) == ESP_OK) {
+        /* Lets a side display check its cached copy without downloading. */
+        uint32_t crc = 0U;
+        size_t size = 0U;
+        while ((read = fread(chunk, 1, sizeof(chunk), file)) > 0U) {
+            crc = esp_rom_crc32_le(crc, (const uint8_t *)chunk, read);
+            size += read;
+        }
+        fclose(file);
+        char reply[64];
+        snprintf(reply, sizeof(reply), "{\"size\":%u,\"crc\":%lu}",
+                 (unsigned)size, (unsigned long)crc);
+        httpd_resp_set_type(request, "application/json");
+        return httpd_resp_sendstr(request, reply);
+    }
+    httpd_resp_set_type(request, "application/octet-stream");
     esp_err_t error = ESP_OK;
     while ((read = fread(chunk, 1, sizeof(chunk), file)) > 0U) {
         error = httpd_resp_send_chunk(request, chunk, (ssize_t)read);

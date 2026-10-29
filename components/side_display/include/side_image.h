@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include "esp_err.h"
@@ -47,6 +48,9 @@ bool side_image_select(side_image_t *image, bool graphite);
  * white stay put. Re-unpacks every loaded image (callers invalidate the
  * screen). Returns true when the level changed. */
 bool side_image_set_boost(uint8_t boost);
+/* Applies the current lift to raw RGB565 pixels (images loaded elsewhere,
+ * such as SD theme faces; keep the original to re-apply on a change). */
+void side_image_boost_pixels(uint8_t *pixels, size_t size);
 /* The same lift for a 0xRRGGBB colour, for pages drawn by the firmware. */
 uint32_t side_image_boost_rgb(uint32_t rgb);
 
