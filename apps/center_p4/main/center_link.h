@@ -9,7 +9,8 @@ void center_link_start(void);
  * climate node is offline. Safe from any task. */
 bool center_link_get_climate(cluster_climate_command_t *target);
 
-/* Runs the synchronized boot screen; call from the main loop. */
+/* Runs the synchronized boot screen and the center's timed climate and Air
+ * Ride pop-ups; call from the main loop. */
 void center_link_boot_tick(void);
 
 /* Periodic broadcasts from the main loop. They are dropped quietly while the

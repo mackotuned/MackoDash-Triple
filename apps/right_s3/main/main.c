@@ -83,16 +83,8 @@ static void air_get_state(side_air_state_t *state)
     };
 }
 
-static void air_command(cluster_air_ride_command_code_t code)
-{
-    ESP_ERROR_CHECK_WITHOUT_ABORT(
-        air_ride_gateway_command(gateway_command(code)));
-}
-
 static const side_air_backend_t air_backend = {
     .get_state = air_get_state,
-    .command = air_command,
-    .set_compressor = side_link_set_compressor,
 };
 
 static void view_changed(cluster_display_view_t view)
@@ -104,7 +96,6 @@ static const side_pages_config_t pages_config = {
     .display = CLUSTER_DISPLAY_RIGHT,
     .first_view = CLUSTER_VIEW_DATA,
     .air = &air_backend,
-    .climate = &side_link_climate,
     .view_changed = view_changed,
     .load_theme_file = side_link_theme_file,
 };
@@ -199,8 +190,10 @@ static void handle_message(const cluster_frame_view_t *view)
         }
         break;
     }
-    case CLUSTER_MSG_CLIMATE_STATE:
-        side_link_store_climate(view);
+    case CLUSTER_MSG_PAGE_ACTION:
+        if (view->payload_size == CLUSTER_PAGE_ACTION_PAYLOAD_SIZE) {
+            side_pages_page_action((cluster_page_action_t)view->payload[0]);
+        }
         break;
     case CLUSTER_MSG_BOOT:
         if (view->payload_size == CLUSTER_BOOT_PAYLOAD_SIZE) {
@@ -230,7 +223,7 @@ void app_main(void)
 
     cluster_ota_set_progress_handler(side_pages_show_update);
     ESP_ERROR_CHECK(side_display_start(side_pages_create,
-                                       (void *)&pages_config, true));
+                                       (void *)&pages_config));
     /* Theme files; the display works without a card (themes then come
      * from the P4 each boot). */
     side_display_sd_mount();

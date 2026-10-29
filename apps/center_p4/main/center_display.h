@@ -14,7 +14,6 @@ void center_display_settings_changed(const cluster_settings_t *settings,
 /* Selects what the center screen shows: the tach, or the Air Ride, Climate
  * or log view on top of it. Safe from any task. */
 void center_display_show_view(cluster_display_view_t view);
-void center_display_close_logs(void);
 
 /* Synchronized start-up (driven by center_link): true once the panel shows
  * its first (black) frame; then SHOW puts up the logo and SWEEP fades it

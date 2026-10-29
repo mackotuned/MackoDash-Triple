@@ -34,6 +34,13 @@ static const segment_angle_t water_angles[WATER_SEGMENT_COUNT] = {
 static lv_obj_t *background;
 static lv_obj_t *fuel_segments[FUEL_SEGMENT_COUNT];
 static lv_obj_t *water_segments[WATER_SEGMENT_COUNT];
+/* What the segments show. Each segment is a near-full-screen arc object,
+ * and LVGL redraws its whole area whenever it is hidden, shown or
+ * restyled, so they are only touched when the reading changes. */
+#define SEGMENTS_UNKNOWN SIZE_MAX
+static size_t shown_water_lit = SEGMENTS_UNKNOWN;
+static size_t shown_fuel_lit = SEGMENTS_UNKNOWN;
+static uint32_t shown_fuel_color;
 static lv_obj_t *graphite_fuel_arc;
 static lv_obj_t *graphite_water_arc;
 static lv_obj_t *value_labels[VALUE_SLOT_COUNT];
@@ -144,8 +151,11 @@ static lv_obj_t *make_unit(lv_obj_t *parent, int32_t x, int32_t y,
 
 /* Classic segments stay hidden under the graphite theme, which shows the
  * same reading on its continuous arcs instead. */
-static void set_lit_segments(lv_obj_t **segments, size_t count, size_t lit)
+static void set_lit_segments(lv_obj_t **segments, size_t count, size_t lit,
+                             size_t *shown)
 {
+    if (*shown == lit) return;
+    *shown = lit;
     const bool graphite = graphite_theme();
     for (size_t index = 0; index < count; ++index) {
         lv_obj_set_hidden(segments[index], graphite || index >= lit);
@@ -209,22 +219,27 @@ static void render(const cluster_vehicle_fast_t *vehicle)
     if (channel_valid(vehicle, VEHICLE_DATA_COOLANT_TEMP)) {
         water_lit = water_segment_count(vehicle->coolant_tenths_c);
     }
-    set_lit_segments(water_segments, WATER_SEGMENT_COUNT, water_lit);
+    set_lit_segments(water_segments, WATER_SEGMENT_COUNT, water_lit,
+                     &shown_water_lit);
     lv_arc_set_value(graphite_water_arc, (int32_t)(water_lit * 10U));
 
     if (channel_valid(vehicle, VEHICLE_DATA_FUEL_LEVEL)) {
         size_t fuel_lit =
             ((size_t)vehicle->fuel_level_tenths_percent * 8U + 999U) / 1000U;
         if (fuel_lit > FUEL_SEGMENT_COUNT) fuel_lit = FUEL_SEGMENT_COUNT;
-        lv_obj_set_style_arc_color(
-            fuel_segments[0],
-            lv_color_hex(fuel_lit <= 1U ? settings.critical_rgb : COLOR_WHITE),
-            LV_PART_MAIN);
-        set_lit_segments(fuel_segments, FUEL_SEGMENT_COUNT, fuel_lit);
+        const uint32_t color = fuel_lit <= 1U ? settings.critical_rgb
+                                              : COLOR_WHITE;
+        if (color != shown_fuel_color) {
+            shown_fuel_color = color;
+            lv_obj_set_style_arc_color(fuel_segments[0], lv_color_hex(color),
+                                       LV_PART_MAIN);
+        }
+        set_lit_segments(fuel_segments, FUEL_SEGMENT_COUNT, fuel_lit,
+                         &shown_fuel_lit);
         lv_arc_set_value(graphite_fuel_arc,
                          vehicle->fuel_level_tenths_percent / 10U);
     } else {
-        set_lit_segments(fuel_segments, FUEL_SEGMENT_COUNT, 0);
+        set_lit_segments(fuel_segments, FUEL_SEGMENT_COUNT, 0, &shown_fuel_lit);
         lv_arc_set_value(graphite_fuel_arc, 0);
     }
 }
@@ -288,6 +303,10 @@ static void data_page_apply_settings(const cluster_left_settings_t *new_settings
     side_image_select(&face_image, graphite);
     lv_obj_invalidate(background);
     lv_obj_set_hidden(graphite_fuel_arc, !graphite);
+    /* The theme decides which segments draw; redo them on the next update. */
+    shown_water_lit = SEGMENTS_UNKNOWN;
+    shown_fuel_lit = SEGMENTS_UNKNOWN;
+    shown_fuel_color = 0U;
     lv_obj_set_hidden(graphite_water_arc, !graphite);
     lv_obj_set_style_border_color(offline_overlay,
                                   lv_color_hex(settings.offline_rgb),
@@ -300,8 +319,8 @@ static void data_page_apply_settings(const cluster_left_settings_t *new_settings
     if (latest_vehicle_valid) {
         render(&latest_vehicle);
     } else {
-        set_lit_segments(fuel_segments, FUEL_SEGMENT_COUNT, 0);
-        set_lit_segments(water_segments, WATER_SEGMENT_COUNT, 0);
+        set_lit_segments(fuel_segments, FUEL_SEGMENT_COUNT, 0, &shown_fuel_lit);
+        set_lit_segments(water_segments, WATER_SEGMENT_COUNT, 0, &shown_water_lit);
     }
 }
 

@@ -76,6 +76,7 @@ static settings_air_command_cb_t air_command_callback;
 static void *air_callback_context;
 static settings_climate_state_cb_t climate_state_callback;
 static settings_climate_command_cb_t climate_command_callback;
+static settings_dash_event_cb_t dash_event_callback;
 static esp_netif_t *ap_netif;
 static httpd_handle_t http_server;
 static dns_server_handle_t dns_server;
@@ -126,7 +127,8 @@ static bool record_load(const uint8_t *blob, size_t size,
     /* A field added in struct padding leaves the size unchanged, so a
      * previous record may be as large as the current struct. */
     const bool previous =
-        header.schema_version == CLUSTER_SETTINGS_SCHEMA_PREVIOUS_VERSION &&
+        header.schema_version >= CLUSTER_SETTINGS_SCHEMA_PREVIOUS_VERSION &&
+        header.schema_version < CLUSTER_SETTINGS_SCHEMA_VERSION &&
         settings_size <= sizeof(cluster_settings_t);
     if (header.magic != SETTINGS_RECORD_MAGIC || (!current && !previous) ||
         size != header_size + settings_size + sizeof(uint32_t)) {
@@ -144,6 +146,10 @@ static bool record_load(const uint8_t *blob, size_t size,
         cluster_settings_t defaults;
         cluster_settings_set_defaults(&defaults);
         settings->screen_layout.side_boost = defaults.screen_layout.side_boost;
+    }
+    if (header.schema_version < 8U) {
+        /* The schema 8 fields start in the older records' struct padding. */
+        cluster_settings_set_screen_defaults(settings);
     }
     *version = header.schema_version;
     return true;
@@ -300,6 +306,16 @@ static cJSON *settings_to_json(const cluster_settings_t *settings)
                             settings->screen_layout.pressure_style);
     cJSON_AddNumberToObject(screen_layout, "sideBoost",
                             settings->screen_layout.side_boost);
+    cJSON_AddNumberToObject(screen_layout, "leftView",
+                            settings->screen_layout.left_view);
+    cJSON_AddNumberToObject(screen_layout, "rightView",
+                            settings->screen_layout.right_view);
+    cJSON_AddNumberToObject(screen_layout, "popupSeconds",
+                            settings->screen_layout.popup_seconds);
+    cJSON_AddBoolToObject(screen_layout, "popupClimate",
+                          settings->screen_layout.popup_climate);
+    cJSON_AddBoolToObject(screen_layout, "popupAir",
+                          settings->screen_layout.popup_air);
     cJSON *simulation = cJSON_AddObjectToObject(root, "simulation");
     cJSON_AddBoolToObject(simulation, "enabled",
                           settings_service_simulation_enabled());
@@ -445,6 +461,24 @@ static bool apply_patch(cluster_settings_t *settings, const char *key,
         settings->screen_layout.side_boost = (uint8_t)number;
         return true;
     }
+    if (strcmp(key, "screenLayout.leftView") == 0 && json_u32(value, &number) &&
+        number <= UINT8_MAX && cluster_settings_side_view_valid((uint8_t)number)) {
+        settings->screen_layout.left_view = (uint8_t)number;
+        return true;
+    }
+    if (strcmp(key, "screenLayout.rightView") == 0 && json_u32(value, &number) &&
+        number <= UINT8_MAX && cluster_settings_side_view_valid((uint8_t)number)) {
+        settings->screen_layout.right_view = (uint8_t)number;
+        return true;
+    }
+    if (strcmp(key, "screenLayout.popupSeconds") == 0 &&
+        json_u32(value, &number) && number >= CLUSTER_POPUP_SECONDS_MIN &&
+        number <= CLUSTER_POPUP_SECONDS_MAX) {
+        settings->screen_layout.popup_seconds = (uint8_t)number;
+        return true;
+    }
+    SET_BOOL(settings->screen_layout.popup_climate, "screenLayout.popupClimate");
+    SET_BOOL(settings->screen_layout.popup_air, "screenLayout.popupAir");
     return false;
 }
 
@@ -641,6 +675,45 @@ static esp_err_t air_command_handler(httpd_req_t *request)
         httpd_resp_set_status(request, "503 Service Unavailable");
         return httpd_resp_sendstr(request, "Air Ride link is not armed");
     }
+    if (command != CLUSTER_AIR_RIDE_RELEASE && dash_event_callback) {
+        dash_event_callback(SETTINGS_DASH_AIR_CHANGED);
+    }
+    return httpd_resp_sendstr(request, "ok");
+}
+
+static esp_err_t dash_action_handler(httpd_req_t *request)
+{
+    set_common_headers(request);
+    if (request->content_len <= 0 || request->content_len > 64) {
+        return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST,
+                                   "Invalid action");
+    }
+    char body[65];
+    const int received = httpd_req_recv(request, body, request->content_len);
+    if (received != request->content_len) {
+        return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST,
+                                   "Incomplete body");
+    }
+    body[received] = '\0';
+    cJSON *json = cJSON_Parse(body);
+    const cJSON *action = json
+        ? cJSON_GetObjectItemCaseSensitive(json, "action") : NULL;
+    bool found = false;
+    settings_dash_event_t event = SETTINGS_DASH_RESET_PEAKS;
+    if (cJSON_IsString(action)) {
+        if (strcmp(action->valuestring, "reset_peaks") == 0) {
+            found = true;
+        } else if (strcmp(action->valuestring, "reset_timer") == 0) {
+            event = SETTINGS_DASH_RESET_TIMER;
+            found = true;
+        }
+    }
+    cJSON_Delete(json);
+    if (!found) {
+        return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST,
+                                   "Unknown action");
+    }
+    if (dash_event_callback) dash_event_callback(event);
     return httpd_resp_sendstr(request, "ok");
 }
 
@@ -810,7 +883,7 @@ static esp_err_t start_http(void)
 {
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.stack_size = 8192;
-    config.max_uri_handlers = 20;  /* 11 here plus the OTA and theme services */
+    config.max_uri_handlers = 20;  /* 12 here plus the OTA and theme services */
     /* httpd needs max_open_sockets + 3 LWIP sockets, and the DNS server and
      * cluster UDP link hold more. With the default CONFIG_LWIP_MAX_SOCKETS=10,
      * the stock value (7) leaves accept() failing under load. 5 fits; with
@@ -830,6 +903,7 @@ static esp_err_t start_http(void)
         {.uri = "/api/air/command", .method = HTTP_POST, .handler = air_command_handler},
         {.uri = "/api/climate/state", .method = HTTP_GET, .handler = climate_state_handler},
         {.uri = "/api/climate/command", .method = HTTP_POST, .handler = climate_command_handler},
+        {.uri = "/api/dash/action", .method = HTTP_POST, .handler = dash_action_handler},
         {.uri = "/apple-touch-icon.png", .method = HTTP_GET, .handler = icon_get_handler},
         {.uri = "/apple-touch-icon-precomposed.png", .method = HTTP_GET, .handler = icon_get_handler},
         {.uri = "/manifest.json", .method = HTTP_GET, .handler = manifest_get_handler},
@@ -890,6 +964,36 @@ esp_err_t settings_service_start(settings_changed_cb_t callback, void *context,
         return ESP_ERR_NO_MEM;
     }
     return ESP_OK;
+}
+
+void settings_service_set_dash_handler(settings_dash_event_cb_t callback)
+{
+    dash_event_callback = callback;
+}
+
+esp_err_t settings_service_set_side_view(cluster_display_target_t display,
+                                         uint8_t view)
+{
+    if (!settings_mutex || !cluster_settings_side_view_valid(view) ||
+        (display != CLUSTER_DISPLAY_LEFT && display != CLUSTER_DISPLAY_RIGHT)) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    xSemaphoreTake(settings_mutex, portMAX_DELAY);
+    cluster_settings_t updated = current_settings;
+    uint8_t *field = display == CLUSTER_DISPLAY_LEFT
+        ? &updated.screen_layout.left_view : &updated.screen_layout.right_view;
+    esp_err_t error = ESP_OK;
+    if (*field != view) {
+        *field = view;
+        updated.revision = next_revision(current_settings.revision);
+        current_settings = updated;
+        error = settings_save_locked();
+    }
+    xSemaphoreGive(settings_mutex);
+    if (error == ESP_OK && changed_callback) {
+        changed_callback(&updated, changed_context);
+    }
+    return error;
 }
 
 void settings_service_set_climate_handlers(

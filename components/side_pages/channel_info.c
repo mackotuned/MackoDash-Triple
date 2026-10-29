@@ -291,52 +291,6 @@ lv_obj_t *side_panel_create(lv_obj_t *parent, int32_t x, int32_t y,
     return panel;
 }
 
-lv_obj_t *side_button_create(lv_obj_t *parent, int32_t x, int32_t y,
-                             int32_t width, int32_t height, int32_t radius,
-                             const char *text, const lv_font_t *font)
-{
-    lv_obj_t *button = lv_obj_create(parent);
-    lv_obj_set_pos(button, x, y);
-    lv_obj_set_size(button, width, height);
-    lv_obj_set_style_radius(button, radius, LV_PART_MAIN);
-    lv_obj_set_style_border_width(button, 2, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(button, 0, LV_PART_MAIN);
-    lv_obj_set_scrollable(button, false);
-    lv_obj_t *label = lv_label_create(button);
-    lv_label_set_text(label, text);
-    lv_obj_set_style_text_font(label, font, LV_PART_MAIN);
-    lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
-    lv_obj_center(label);
-    return button;
-}
-
-lv_obj_t *side_button_label(lv_obj_t *button)
-{
-    return lv_obj_get_child(button, 0);
-}
-
-void side_button_style(lv_obj_t *button, uint32_t background, uint32_t border,
-                       uint32_t text)
-{
-    lv_obj_set_style_bg_color(button, lv_color_hex(background), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(button, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_border_color(button, lv_color_hex(border), LV_PART_MAIN);
-    /* Pressed feedback: the border colour floods the button. */
-    lv_obj_set_style_bg_color(button, lv_color_hex(border),
-                              LV_PART_MAIN | LV_STATE_PRESSED);
-    lv_obj_set_style_text_color(side_button_label(button), lv_color_hex(text),
-                                LV_PART_MAIN);
-}
-
-bool side_touch_was_tap(lv_event_t *event)
-{
-    lv_indev_t *indev = lv_indev_active();
-    lv_obj_t *target = lv_event_get_current_target_obj(event);
-    /* A swipe that started here may finish after the page changed. */
-    return indev && lv_indev_get_gesture_dir(indev) == LV_DIR_NONE &&
-           lv_obj_get_screen(target) == lv_screen_active();
-}
-
 void side_panel_style(lv_obj_t *panel, const side_palette_t *palette)
 {
     lv_obj_set_style_bg_color(panel, lv_color_hex(palette->panel), LV_PART_MAIN);

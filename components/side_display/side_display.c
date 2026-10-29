@@ -14,7 +14,6 @@
 #include "esp_lcd_panel_ops.h"
 #include "esp_lcd_panel_rgb.h"
 #include "esp_lcd_st7701.h"
-#include "esp_lcd_touch_gt911.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "esp_lv_adapter.h"
@@ -32,7 +31,6 @@
 #define SIDE_LCD_SPI_SDA_GPIO 1
 #define SIDE_LCD_SPI_SCL_GPIO 2
 #define SIDE_LCD_BACKLIGHT_GPIO 6
-#define SIDE_TOUCH_INT_GPIO 16
 
 #define SIDE_LCD_HSYNC_GPIO 38
 #define SIDE_LCD_VSYNC_GPIO 39
@@ -40,7 +38,6 @@
 #define SIDE_LCD_PCLK_GPIO 41
 
 #define SIDE_LCD_RESET_PIN IO_EXPANDER_PIN_NUM_0
-#define SIDE_TOUCH_RESET_PIN IO_EXPANDER_PIN_NUM_1
 #define SIDE_LCD_CS_PIN IO_EXPANDER_PIN_NUM_2
 
 static const char *TAG = "side_display";
@@ -100,61 +97,6 @@ void side_display_render_summary(char *output, size_t size)
     snprintf(output, size, "%.1f fps, render avg %u us worst %u us, %u kpx/s",
              frames / seconds, (unsigned)average, (unsigned)worst,
              (unsigned)((float)pixels / 1000.0f / seconds));
-}
-
-static esp_err_t touch_start(i2c_master_bus_handle_t i2c_bus,
-                             esp_io_expander_handle_t io_expander,
-                             lv_display_t *display)
-{
-    ESP_RETURN_ON_ERROR(esp_io_expander_set_dir(
-                            io_expander, SIDE_TOUCH_RESET_PIN,
-                            IO_EXPANDER_OUTPUT),
-                        TAG, "Touch reset pin configuration failed");
-    const gpio_config_t interrupt_select_config = {
-        .pin_bit_mask = 1ULL << SIDE_TOUCH_INT_GPIO,
-        .mode = GPIO_MODE_OUTPUT,
-    };
-    ESP_RETURN_ON_ERROR(gpio_config(&interrupt_select_config), TAG,
-                        "Touch interrupt select failed");
-    ESP_RETURN_ON_ERROR(gpio_set_level(SIDE_TOUCH_INT_GPIO, 0), TAG,
-                        "Touch address select failed");
-    ESP_RETURN_ON_ERROR(esp_io_expander_set_level(
-                            io_expander, SIDE_TOUCH_RESET_PIN, 0),
-                        TAG, "Touch reset assertion failed");
-    vTaskDelay(pdMS_TO_TICKS(10));
-    ESP_RETURN_ON_ERROR(esp_io_expander_set_level(
-                            io_expander, SIDE_TOUCH_RESET_PIN, 1),
-                        TAG, "Touch reset release failed");
-    vTaskDelay(pdMS_TO_TICKS(50));
-    gpio_reset_pin(SIDE_TOUCH_INT_GPIO);
-
-    esp_lcd_panel_io_i2c_config_t touch_io_config =
-        ESP_LCD_TOUCH_IO_I2C_GT911_CONFIG();
-    touch_io_config.scl_speed_hz = 400000;
-    esp_lcd_panel_io_handle_t touch_io = NULL;
-    ESP_RETURN_ON_ERROR(esp_lcd_new_panel_io_i2c(
-                            i2c_bus, &touch_io_config, &touch_io),
-                        TAG, "GT911 panel IO failed");
-    const esp_lcd_touch_config_t touch_config = {
-        .x_max = SIDE_LCD_H_RES,
-        .y_max = SIDE_LCD_V_RES,
-        .rst_gpio_num = GPIO_NUM_NC,
-        .int_gpio_num = SIDE_TOUCH_INT_GPIO,
-        .levels = {
-            .reset = 0,
-            .interrupt = 0,
-        },
-    };
-    esp_lcd_touch_handle_t touch = NULL;
-    ESP_RETURN_ON_ERROR(esp_lcd_touch_new_i2c_gt911(
-                            touch_io, &touch_config, &touch),
-                        TAG, "GT911 initialization failed");
-    const esp_lv_adapter_touch_config_t adapter_touch_config =
-        ESP_LV_ADAPTER_TOUCH_DEFAULT_CONFIG(display, touch);
-    ESP_RETURN_ON_FALSE(esp_lv_adapter_register_touch(
-                            &adapter_touch_config) != NULL,
-                        ESP_FAIL, TAG, "LVGL touch registration failed");
-    return ESP_OK;
 }
 
 static const st7701_lcd_init_cmd_t lcd_init_commands[] = {
@@ -244,8 +186,7 @@ esp_err_t side_display_set_brightness(uint8_t percent)
     return ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0);
 }
 
-esp_err_t side_display_start(side_display_builder_t builder, void *context,
-                             bool enable_touch)
+esp_err_t side_display_start(side_display_builder_t builder, void *context)
 {
     static const int data_gpio_nums[16] = {
         5, 45, 48, 47, 21, 14, 13, 12,
@@ -374,10 +315,6 @@ esp_err_t side_display_start(side_display_builder_t builder, void *context,
     lv_display_add_event_cb(display, render_event, LV_EVENT_RENDER_START, NULL);
     lv_display_add_event_cb(display, render_event, LV_EVENT_FLUSH_START, NULL);
     lv_display_add_event_cb(display, render_event, LV_EVENT_REFR_READY, NULL);
-    if (enable_touch) {
-        ESP_RETURN_ON_ERROR(touch_start(i2c_bus, io_expander, display), TAG,
-                            "Touch initialization failed");
-    }
     ESP_RETURN_ON_ERROR(esp_lv_adapter_start(), TAG,
                         "LVGL task start failed");
     ESP_RETURN_ON_ERROR(esp_lv_adapter_lock(-1), TAG,

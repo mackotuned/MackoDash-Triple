@@ -72,9 +72,8 @@ static void render_peaks(void)
     }
 }
 
-static void reset_event(lv_event_t *event)
+void peaks_page_reset(void)
 {
-    (void)event;
     peak_rpm_valid = false;
     for (size_t index = 0; index < TILE_COUNT; ++index) {
         peaks_valid[index] = false;
@@ -168,7 +167,6 @@ static void peaks_page_create(lv_obj_t *screen)
     hint = side_pages_label_create(screen, "HOLD TO RESET",
                                    &lv_font_montserrat_14, palette->dim);
     lv_obj_align(hint, LV_ALIGN_TOP_MID, 0, 414);
-    lv_obj_add_event_cb(screen, reset_event, LV_EVENT_LONG_PRESSED, NULL);
 
     offline_ring = side_offline_ring_create(screen);
     apply_palette();

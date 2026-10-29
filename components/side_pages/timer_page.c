@@ -116,9 +116,8 @@ static void clear_run(void)
     render_results();
 }
 
-static void reset_event(lv_event_t *event)
+void timer_page_reset(void)
 {
-    (void)event;
     clear_run();
     have_previous = false;
     set_state(TIMER_WAITING);
@@ -264,7 +263,6 @@ static void timer_page_create(lv_obj_t *screen)
     hint = side_pages_label_create(screen, "HOLD TO RESET",
                                    &lv_font_montserrat_14, palette->dim);
     lv_obj_align(hint, LV_ALIGN_TOP_MID, 0, 398);
-    lv_obj_add_event_cb(screen, reset_event, LV_EVENT_LONG_PRESSED, NULL);
 
     offline_ring = side_offline_ring_create(screen);
     apply_palette();

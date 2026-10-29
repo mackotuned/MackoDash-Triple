@@ -49,6 +49,20 @@ void settings_service_get(cluster_settings_t *settings);
 esp_err_t settings_service_set_all_brightness(uint8_t brightness,
                                               bool persist);
 bool settings_service_simulation_enabled(void);
+/* Things the phone does that the dash shows: a climate or Air Ride change
+ * (the center pops up that view) and the side pages' reset buttons. */
+typedef enum {
+    SETTINGS_DASH_AIR_CHANGED,
+    SETTINGS_DASH_RESET_PEAKS,
+    SETTINGS_DASH_RESET_TIMER,
+} settings_dash_event_t;
+typedef void (*settings_dash_event_cb_t)(settings_dash_event_t event);
+/* Backs POST /api/dash/action {"action":"reset_peaks"|"reset_timer"}. */
+void settings_service_set_dash_handler(settings_dash_event_cb_t callback);
+/* Saves the page a side display shows (the knob picks pages too). */
+esp_err_t settings_service_set_side_view(cluster_display_target_t display,
+                                         uint8_t view);
+
 /* Backs /api/climate/state and /api/climate/command for the phone UI. */
 void settings_service_set_climate_handlers(
     settings_climate_state_cb_t state_callback,

@@ -9,7 +9,6 @@ idf_component_register(
         esp_lcd
         esp_lcd_panel_io_additions
         esp_lcd_st7701
-        esp_lcd_touch_gt911
         esp_lvgl_adapter
         lvgl
         vehicle_data

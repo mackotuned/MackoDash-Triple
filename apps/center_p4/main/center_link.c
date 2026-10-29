@@ -16,17 +16,22 @@
 
 static const char *TAG = "center_link";
 
-/* What each display shows (the sides report their swipes), and the right
- * display's view to restore when the knob leaves Air Ride or Climate. The
- * center's entry is its own choice (tach or logs); while a side shows the
- * Air Ride or Climate controller the center shows that full view instead.
- * Only touched by the receive task. */
+/* What each display shows. The sides show the pages saved in the settings
+ * (resent every second, so a restarted side catches up) and report what
+ * they show; the center's entry is its own choice (tach or logs). */
 static cluster_display_view_t display_views[CLUSTER_DISPLAY_COUNT] = {
     [CLUSTER_DISPLAY_LEFT] = CLUSTER_VIEW_PRESSURE,
     [CLUSTER_DISPLAY_CENTER] = CLUSTER_VIEW_TACHOMETER,
     [CLUSTER_DISPLAY_RIGHT] = CLUSTER_VIEW_DATA,
 };
-static cluster_display_view_t saved_right_view = CLUSTER_VIEW_DATA;
+
+/* A climate or Air Ride change from the phone or knob fills the center with
+ * that view for the pop-up time; the knob's Air Ride and Climate menus keep
+ * it open while they are. */
+static atomic_int popup_view = ATOMIC_VAR_INIT(CLUSTER_VIEW_TACHOMETER);
+static atomic_int_fast64_t popup_until_us = ATOMIC_VAR_INIT(0);
+static atomic_bool knob_air_view_open = ATOMIC_VAR_INIT(false);
+static atomic_bool knob_climate_view_open = ATOMIC_VAR_INIT(false);
 
 /* Synchronized start-up: the P4 holds everyone dark until both sides have
  * checked in (or BOOT_SIDE_WAIT_MS passed), shows the boot screens for
@@ -40,9 +45,6 @@ static int boot_phase = CLUSTER_BOOT_WAIT;
 static bool boot_finished;
 static int64_t boot_phase_us;
 static int64_t boot_sent_us;
-static bool knob_air_view_open;
-static cluster_display_view_t saved_climate_right_view = CLUSTER_VIEW_DATA;
-static bool knob_climate_view_open;
 
 /* Climate dial targets. Until the knob changes something, the P4 adopts the
  * targets the node reports so it never overrides the car on boot. */
@@ -68,37 +70,57 @@ static bool display_mode_supported(cluster_display_target_t target,
                view == CLUSTER_VIEW_CLIMATE;
     case CLUSTER_DISPLAY_LEFT:
     case CLUSTER_DISPLAY_RIGHT:
-        return view == CLUSTER_VIEW_DATA || view == CLUSTER_VIEW_SPEEDOMETER ||
-               view == CLUSTER_VIEW_AIR_RIDE || view == CLUSTER_VIEW_CLIMATE ||
-               view == CLUSTER_VIEW_GAUGES || view == CLUSTER_VIEW_PEAKS ||
-               view == CLUSTER_VIEW_TIMER || view == CLUSTER_VIEW_PRESSURE;
+        return cluster_settings_side_view_valid((uint8_t)view);
     default:
         return false;
     }
 }
 
-static bool side_shows(cluster_display_view_t view)
-{
-    return display_views[CLUSTER_DISPLAY_LEFT] == view ||
-           display_views[CLUSTER_DISPLAY_RIGHT] == view;
-}
-
-/* A side showing a controller opens its full view on the center. */
+/* Called from the main loop; the center only changes view on a change. */
 static void update_center_view(void)
 {
-    cluster_display_view_t view = display_views[CLUSTER_DISPLAY_CENTER];
-    if (side_shows(CLUSTER_VIEW_AIR_RIDE)) view = CLUSTER_VIEW_AIR_RIDE;
-    else if (side_shows(CLUSTER_VIEW_CLIMATE)) view = CLUSTER_VIEW_CLIMATE;
-    center_display_show_view(view);
+    static int shown = -1;
+    int view = display_views[CLUSTER_DISPLAY_CENTER];
+    if (atomic_load_explicit(&knob_air_view_open, memory_order_acquire)) {
+        view = CLUSTER_VIEW_AIR_RIDE;
+    } else if (atomic_load_explicit(&knob_climate_view_open,
+                                    memory_order_acquire)) {
+        view = CLUSTER_VIEW_CLIMATE;
+    } else if (esp_timer_get_time() <
+               atomic_load_explicit(&popup_until_us, memory_order_acquire)) {
+        view = atomic_load_explicit(&popup_view, memory_order_acquire);
+    }
+    if (view == shown) return;
+    shown = view;
+    center_display_show_view((cluster_display_view_t)view);
+}
+
+/* Opens the climate or Air Ride view on the center for the pop-up time,
+ * if the settings allow it. Safe from any task. */
+static void center_popup(cluster_display_view_t view)
+{
+    cluster_settings_t settings;
+    settings_service_get(&settings);
+    const cluster_screen_layout_settings_t *layout = &settings.screen_layout;
+    if (view == CLUSTER_VIEW_CLIMATE ? !layout->popup_climate
+                                     : !layout->popup_air) {
+        return;
+    }
+    atomic_store_explicit(&popup_view, view, memory_order_release);
+    atomic_store_explicit(&popup_until_us,
+                          esp_timer_get_time() +
+                              (int64_t)layout->popup_seconds * 1000000LL,
+                          memory_order_release);
 }
 
 static esp_err_t apply_display_mode(cluster_display_target_t target,
                                     cluster_display_view_t view)
 {
     if (!display_mode_supported(target, view)) return ESP_ERR_NOT_SUPPORTED;
-    display_views[target] = view;
-    update_center_view();
-    if (target == CLUSTER_DISPLAY_CENTER) return ESP_OK;
+    if (target == CLUSTER_DISPLAY_CENTER) {
+        display_views[target] = view;
+        return ESP_OK;
+    }
 
     const cluster_display_mode_t mode = {.target = target, .view = view};
     uint8_t payload[CLUSTER_DISPLAY_MODE_PAYLOAD_SIZE];
@@ -112,38 +134,38 @@ static esp_err_t apply_display_mode(cluster_display_target_t target,
         CLUSTER_MSG_DISPLAY_MODE, payload, sizeof(payload));
 }
 
-/* The knob's Air Ride page puts the controller on the right display (the
- * center follows) and hands the right display back when it closes. */
+/* The knob's Air Ride page keeps the Air Ride view on the center; closing
+ * it always releases the valves. */
 static void set_knob_air_view(bool open)
 {
-    if (open == knob_air_view_open) return;
-    knob_air_view_open = open;
-    if (open) {
-        saved_right_view = display_views[CLUSTER_DISPLAY_RIGHT];
-        ESP_ERROR_CHECK_WITHOUT_ABORT(apply_display_mode(
-            CLUSTER_DISPLAY_RIGHT, CLUSTER_VIEW_AIR_RIDE));
-    } else {
+    if (atomic_exchange_explicit(&knob_air_view_open, open,
+                                 memory_order_acq_rel) == open) {
+        return;
+    }
+    if (!open) {
         ESP_ERROR_CHECK_WITHOUT_ABORT(
             air_link_send_command(CLUSTER_AIR_RIDE_RELEASE));
-        ESP_ERROR_CHECK_WITHOUT_ABORT(
-            apply_display_mode(CLUSTER_DISPLAY_RIGHT, saved_right_view));
     }
 }
 
-/* The knob's Climate menu shows Climate on the right display and restores
- * its previous view when the menu closes. */
+/* The knob's Climate menu keeps the Climate view on the center. */
 static void set_knob_climate_view(bool open)
 {
-    if (open == knob_climate_view_open) return;
-    knob_climate_view_open = open;
-    if (open) {
-        saved_climate_right_view = display_views[CLUSTER_DISPLAY_RIGHT];
-        ESP_ERROR_CHECK_WITHOUT_ABORT(apply_display_mode(
-            CLUSTER_DISPLAY_RIGHT, CLUSTER_VIEW_CLIMATE));
-    } else {
-        ESP_ERROR_CHECK_WITHOUT_ABORT(apply_display_mode(
-            CLUSTER_DISPLAY_RIGHT, saved_climate_right_view));
+    atomic_store_explicit(&knob_climate_view_open, open, memory_order_release);
+}
+
+/* Phone events: Air Ride pops up on the center; resets go to the sides. */
+static void dash_event(settings_dash_event_t event)
+{
+    if (event == SETTINGS_DASH_AIR_CHANGED) {
+        center_popup(CLUSTER_VIEW_AIR_RIDE);
+        return;
     }
+    const uint8_t action = event == SETTINGS_DASH_RESET_PEAKS
+        ? CLUSTER_PAGE_ACTION_RESET_PEAKS : CLUSTER_PAGE_ACTION_RESET_TIMER;
+    ESP_ERROR_CHECK_WITHOUT_ABORT(cluster_wireless_send_message(
+        CLUSTER_WIRELESS_ROLE_SIDES, CLUSTER_MSG_PAGE_ACTION, &action,
+        CLUSTER_PAGE_ACTION_PAYLOAD_SIZE));
 }
 
 static esp_err_t send_climate_target(void)
@@ -175,6 +197,7 @@ static esp_err_t set_climate_dial(settings_climate_dial_t dial, uint32_t value)
         [SETTINGS_CLIMATE_MODE] = CLUSTER_CLIMATE_MODE_MAX,
     };
     if (value > maximums[dial]) return ESP_ERR_INVALID_ARG;
+    center_popup(CLUSTER_VIEW_CLIMATE);
     taskENTER_CRITICAL(&climate_lock);
     switch (dial) {
     case SETTINGS_CLIMATE_FAN: climate_target.fan = (uint8_t)value; break;
@@ -241,11 +264,9 @@ static void handle_climate_state(const cluster_frame_view_t *view,
         };
     }
     taskEXIT_CRITICAL(&climate_lock);
-    /* The knob and the side climate controllers show the node's positions;
-     * relay the report unchanged. */
+    /* The knob shows the node's positions; relay the report unchanged. */
     ESP_ERROR_CHECK_WITHOUT_ABORT(cluster_wireless_send(
-        CLUSTER_WIRELESS_ROLE_KNOB | CLUSTER_WIRELESS_ROLE_SIDES, frame,
-        frame_size));
+        CLUSTER_WIRELESS_ROLE_KNOB, frame, frame_size));
 }
 
 static esp_err_t send_logging_status(void)
@@ -273,7 +294,9 @@ static esp_err_t send_logging_status(void)
  * command; confirm or cancel releases the valves. */
 static void handle_air_adjustment(const cluster_knob_command_t *command)
 {
-    center_display_close_logs();
+    if (display_views[CLUSTER_DISPLAY_CENTER] == CLUSTER_VIEW_LOGS) {
+        display_views[CLUSTER_DISPLAY_CENTER] = CLUSTER_VIEW_TACHOMETER;
+    }
     set_knob_air_view(true);
     air_link_set_target(command->target);
     if ((command->flags & (CLUSTER_KNOB_COMMAND_CANCEL |
@@ -342,9 +365,15 @@ static void handle_knob_command(const cluster_frame_view_t *view)
     case CLUSTER_KNOB_SCREEN_SET:
         if (command.target < CLUSTER_DISPLAY_COUNT && command.value >= 0 &&
             command.value < CLUSTER_VIEW_COUNT && confirmed) {
-            if (apply_display_mode((cluster_display_target_t)command.target,
-                                   (cluster_display_view_t)command.value) !=
-                ESP_OK) {
+            const cluster_display_target_t target =
+                (cluster_display_target_t)command.target;
+            /* Side pages are saved, so the phone shows the knob's choice. */
+            const esp_err_t error = target == CLUSTER_DISPLAY_CENTER
+                ? apply_display_mode(target,
+                                     (cluster_display_view_t)command.value)
+                : settings_service_set_side_view(target,
+                                                 (uint8_t)command.value);
+            if (error != ESP_OK) {
                 ESP_LOGW(TAG, "View %" PRId32 " is unavailable on display %u",
                          command.value, (unsigned)command.target);
             }
@@ -412,26 +441,15 @@ static void receive_task(void *argument)
                 CLUSTER_WIRELESS_ROLE_KNOB | CLUSTER_WIRELESS_ROLE_LEFT, frame,
                 frame_size));
         } else if (view.type == CLUSTER_MSG_DISPLAY_MODE) {
-            /* A side display reports its page (a swipe or our request). */
+            /* A side display reports its page (on connect or our request). */
             cluster_display_mode_t mode;
             if (cluster_display_mode_decode(view.payload, view.payload_size,
                                             &mode) == CLUSTER_PROTOCOL_OK &&
                 (mode.target == CLUSTER_DISPLAY_LEFT ||
-                 mode.target == CLUSTER_DISPLAY_RIGHT) &&
-                display_mode_supported(mode.target, mode.view)) {
+                 mode.target == CLUSTER_DISPLAY_RIGHT)) {
                 display_views[mode.target] = mode.view;
-                update_center_view();
                 atomic_fetch_or_explicit(&sides_seen, 1U << mode.target,
                                          memory_order_acq_rel);
-            }
-        } else if (view.type == CLUSTER_MSG_AIR_RIDE_COMMAND) {
-            /* Touch controls on the left display; the right display owns the
-             * Air Ride radio. Gated like phone commands. */
-            cluster_air_ride_command_t command;
-            if (cluster_air_ride_command_decode(view.payload, view.payload_size,
-                                                &command) ==
-                CLUSTER_PROTOCOL_OK) {
-                air_link_web_command(command.code, NULL);
             }
         }
     }
@@ -439,6 +457,7 @@ static void receive_task(void *argument)
 
 void center_link_boot_tick(void)
 {
+    update_center_view();
     if (boot_finished) return;
     const int64_t now = esp_timer_get_time();
     if (boot_phase_us == 0) boot_phase_us = now;
@@ -487,6 +506,7 @@ bool center_link_get_climate(cluster_climate_command_t *target)
 void center_link_start(void)
 {
     settings_service_set_climate_handlers(climate_online, web_climate_command);
+    settings_service_set_dash_handler(dash_event);
     if (xTaskCreate(receive_task, "cluster_rx", 4096, NULL, 5, NULL) !=
         pdPASS) {
         ESP_LOGE(TAG, "Failed to create cluster receive task");
@@ -561,6 +581,15 @@ void center_link_send_status(void)
         CLUSTER_MSG_HEARTBEAT, NULL, 0U));
     ESP_ERROR_CHECK_WITHOUT_ABORT(send_logging_status());
     ESP_ERROR_CHECK_WITHOUT_ABORT(send_display_settings());
+    /* The saved side pages; a side already showing its page ignores this. */
+    cluster_settings_t settings;
+    settings_service_get(&settings);
+    ESP_ERROR_CHECK_WITHOUT_ABORT(apply_display_mode(
+        CLUSTER_DISPLAY_LEFT,
+        (cluster_display_view_t)settings.screen_layout.left_view));
+    ESP_ERROR_CHECK_WITHOUT_ABORT(apply_display_mode(
+        CLUSTER_DISPLAY_RIGHT,
+        (cluster_display_view_t)settings.screen_layout.right_view));
     /* Resending keeps the node's link-timeout flag clear and restores the
      * targets if the node rebooted. */
     ESP_ERROR_CHECK_WITHOUT_ABORT(send_climate_target());

@@ -73,30 +73,17 @@ typedef struct {
 extern const side_page_ops_t data_page_ops;
 /* Six configurable values in a 2x3 grid. */
 extern const side_page_ops_t gauges_page_ops;
-/* Session maxima with an RPM peak ring; hold to reset. */
+/* Session maxima with an RPM peak ring; reset from the phone. */
 extern const side_page_ops_t peaks_page_ops;
-/* 0-30, 0-60, 1/8 and 1/4 mile timer; hold to reset. */
+void peaks_page_reset(void);
+/* 0-30, 0-60, 1/8 and 1/4 mile timer; reset from the phone. */
 extern const side_page_ops_t timer_page_ops;
-
-/* Rounded touch button with a centred label; colour it with
- * side_button_style(). */
-lv_obj_t *side_button_create(lv_obj_t *parent, int32_t x, int32_t y,
-                             int32_t width, int32_t height, int32_t radius,
-                             const char *text, const lv_font_t *font);
-void side_button_style(lv_obj_t *button, uint32_t background, uint32_t border,
-                       uint32_t text);
-lv_obj_t *side_button_label(lv_obj_t *button);
-/* True when a CLICKED event was a deliberate tap: no swipe, little travel. */
-bool side_touch_was_tap(lv_event_t *event);
+void timer_page_reset(void);
 
 /* ---- Air Ride ------------------------------------------------------------ */
 
-/* Touch controller: targets, raise/lower, compressor, air out. */
-void air_page_create(lv_obj_t *screen, const side_air_backend_t *backend);
-void air_page_set_graphite(bool graphite);
-void air_page_enter(void);
-/* Releases any held command. */
-void air_page_leave(void);
+/* Where remote commands' armed check reads the controller state. */
+void side_air_init(const side_air_backend_t *backend);
 
 /* Always-on pressure view in one of three layouts. */
 void pressure_page_create(lv_obj_t *screen, const side_air_backend_t *backend);
@@ -116,10 +103,3 @@ void civic_page_set_face(const uint8_t *pixels);
 /* Re-applies the side-display boost to the face after it changed. */
 void civic_page_refresh_boost(void);
 void civic_page_update(const cluster_vehicle_fast_t *vehicle);
-
-/* ---- Climate ------------------------------------------------------------- */
-
-/* Touch controller: temperature, fan and mode. */
-void climate_page_create(lv_obj_t *screen,
-                         const side_climate_backend_t *backend);
-void climate_page_set_graphite(bool graphite);

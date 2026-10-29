@@ -9,8 +9,9 @@
 extern "C" {
 #endif
 
-#define CLUSTER_SETTINGS_SCHEMA_VERSION 7U
-/* Version 6 records are a prefix of version 7; new fields take defaults. */
+#define CLUSTER_SETTINGS_SCHEMA_VERSION 8U
+/* Oldest record that still loads: versions 6 and 7 are prefixes of the
+ * current struct; their missing fields take defaults. */
 #define CLUSTER_SETTINGS_SCHEMA_PREVIOUS_VERSION 6U
 /* Pressure page layouts (cluster_pressure_style_t). */
 #define CLUSTER_SETTINGS_PRESSURE_STYLE_COUNT 3U
@@ -103,7 +104,18 @@ typedef struct {
     /* Added in schema 7: 0-100 tone lift so the side panels match the
      * brighter center panel. */
     uint8_t side_boost;
+    /* Added in schema 8. The page each side display shows, as a
+     * cluster_display_view_t (see cluster_settings_side_view_valid). */
+    uint8_t left_view;
+    uint8_t right_view;
+    /* How long a climate or Air Ride change fills the center screen. */
+    uint8_t popup_seconds;
+    bool popup_climate;
+    bool popup_air;
 } cluster_screen_layout_settings_t;
+
+#define CLUSTER_POPUP_SECONDS_MIN 2U
+#define CLUSTER_POPUP_SECONDS_MAX 10U
 
 typedef struct {
     bool speed_kph;
@@ -167,6 +179,10 @@ typedef struct {
 void cluster_settings_set_defaults(cluster_settings_t *settings);
 /* Defaults for the schema 5 display-layout fields only. */
 void cluster_settings_set_layout_defaults(cluster_settings_t *settings);
+/* Defaults for the schema 8 fields (side pages, pop-ups) only. */
+void cluster_settings_set_screen_defaults(cluster_settings_t *settings);
+/* Side displays show speedometer, data, gauges, peaks, timer or pressure. */
+bool cluster_settings_side_view_valid(uint8_t view);
 bool cluster_settings_validate(cluster_settings_t *settings);
 
 #ifdef __cplusplus

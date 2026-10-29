@@ -55,6 +55,7 @@ typedef enum {
     CLUSTER_MSG_CLIMATE_STATE = 0x0C,
     CLUSTER_MSG_OTA_OFFER = 0x0D,
     CLUSTER_MSG_BOOT = 0x0E, /* P4 to sides: one byte, cluster_boot_phase_t */
+    CLUSTER_MSG_PAGE_ACTION = 0x0F, /* P4 to sides: one byte, cluster_page_action_t */
 } cluster_message_type_t;
 
 /* Boards that can be updated over the air. */
@@ -246,6 +247,14 @@ typedef enum {
     CLUSTER_BOOT_SHOW = 1,
     CLUSTER_BOOT_SWEEP = 2,
 } cluster_boot_phase_t;
+
+/* What the phone's reset buttons ask the side pages to do (the screens
+ * have no touch). */
+#define CLUSTER_PAGE_ACTION_PAYLOAD_SIZE 1U
+typedef enum {
+    CLUSTER_PAGE_ACTION_RESET_PEAKS = 1,
+    CLUSTER_PAGE_ACTION_RESET_TIMER = 2,
+} cluster_page_action_t;
 
 /* Layouts for the side displays' Pressure page. */
 typedef enum {

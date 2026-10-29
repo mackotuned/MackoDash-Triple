@@ -746,8 +746,3 @@ void center_display_boot(cluster_boot_phase_t phase)
 {
     atomic_store_explicit(&boot_phase, (int)phase, memory_order_release);
 }
-
-void center_display_close_logs(void)
-{
-    atomic_store_explicit(&log_view_open, false, memory_order_release);
-}

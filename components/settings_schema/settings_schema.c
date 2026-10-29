@@ -66,6 +66,34 @@ void cluster_settings_set_layout_defaults(cluster_settings_t *settings)
     layout->side_boost = 30U;
 }
 
+/* cluster_display_view_t values; this component does not depend on the
+ * protocol, so they are repeated here. */
+enum {
+    VIEW_SPEEDOMETER = 1,
+    VIEW_DATA = 2,
+    VIEW_GAUGES = 6,
+    VIEW_PEAKS = 7,
+    VIEW_TIMER = 8,
+    VIEW_PRESSURE = 9,
+};
+
+bool cluster_settings_side_view_valid(uint8_t view)
+{
+    return view == VIEW_SPEEDOMETER || view == VIEW_DATA ||
+           view == VIEW_GAUGES || view == VIEW_PEAKS || view == VIEW_TIMER ||
+           view == VIEW_PRESSURE;
+}
+
+void cluster_settings_set_screen_defaults(cluster_settings_t *settings)
+{
+    cluster_screen_layout_settings_t *layout = &settings->screen_layout;
+    layout->left_view = VIEW_PRESSURE;
+    layout->right_view = VIEW_DATA;
+    layout->popup_seconds = 4U;
+    layout->popup_climate = true;
+    layout->popup_air = true;
+}
+
 static uint16_t clamp_u16(uint16_t value, uint16_t minimum, uint16_t maximum)
 {
     if (value < minimum) return minimum;
@@ -118,6 +146,7 @@ void cluster_settings_set_defaults(cluster_settings_t *settings)
            sizeof(left_value_defaults));
     settings->screen_layout.right_battery_enabled = true;
     cluster_settings_set_layout_defaults(settings);
+    cluster_settings_set_screen_defaults(settings);
 }
 
 bool cluster_settings_validate(cluster_settings_t *settings)
@@ -227,6 +256,19 @@ bool cluster_settings_validate(cluster_settings_t *settings)
     }
     if (layout->side_boost > 100U) {
         layout->side_boost = 100U;
+        unchanged = false;
+    }
+    if (!cluster_settings_side_view_valid(layout->left_view)) {
+        layout->left_view = VIEW_PRESSURE;
+        unchanged = false;
+    }
+    if (!cluster_settings_side_view_valid(layout->right_view)) {
+        layout->right_view = VIEW_DATA;
+        unchanged = false;
+    }
+    if (layout->popup_seconds < CLUSTER_POPUP_SECONDS_MIN ||
+        layout->popup_seconds > CLUSTER_POPUP_SECONDS_MAX) {
+        layout->popup_seconds = 4U;
         unchanged = false;
     }
     unchanged &= validate_channels(layout->left_value_channels,

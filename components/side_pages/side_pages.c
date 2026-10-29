@@ -21,7 +21,7 @@ SIDE_BLOB_DECLARE(face_480_rgb565);
 /* Never skip showing or clearing the update screen. */
 #define UPDATE_LOCK_TIMEOUT_MS 2000
 
-/* Swipe order. The data-driven pages come first. */
+/* The data-driven pages come first. */
 typedef enum {
     PAGE_DATA,
     PAGE_GAUGES,
@@ -29,8 +29,6 @@ typedef enum {
     PAGE_TIMER,
     PAGE_SPEEDOMETER,
     PAGE_PRESSURE,
-    PAGE_AIR_RIDE,
-    PAGE_CLIMATE,
     PAGE_COUNT,
 } side_page_t;
 
@@ -52,8 +50,6 @@ static const struct {
     {CLUSTER_VIEW_TIMER, PAGE_TIMER},
     {CLUSTER_VIEW_SPEEDOMETER, PAGE_SPEEDOMETER},
     {CLUSTER_VIEW_PRESSURE, PAGE_PRESSURE},
-    {CLUSTER_VIEW_AIR_RIDE, PAGE_AIR_RIDE},
-    {CLUSTER_VIEW_CLIMATE, PAGE_CLIMATE},
 };
 
 static const side_pages_config_t *config;
@@ -62,7 +58,6 @@ static side_image_t classic_face;
 static lv_obj_t *face_backdrops[PAGE_COUNT];
 static lv_obj_t *screens[PAGE_COUNT];
 static side_page_t page;
-static bool page_transitioning;
 static uint32_t offline_rgb = 0x84868DU;
 static atomic_bool center_online = ATOMIC_VAR_INIT(false);
 static atomic_uint_fast32_t center_lost = ATOMIC_VAR_INIT(0);
@@ -176,13 +171,10 @@ static void update_offline_locked(void)
     pressure_page_set_offline(offline);
 }
 
-/* Leaving the Air Ride page always releases the valves. Every change is
- * reported so the P4 can open the matching center view. */
+/* Every change is reported so the P4 knows what is shown. */
 static void switch_page_locked(side_page_t next)
 {
     if (next == page) return;
-    if (page == PAGE_AIR_RIDE) air_page_leave();
-    if (next == PAGE_AIR_RIDE) air_page_enter();
     page = next;
     for (size_t index = 0; index < sizeof(view_pages) / sizeof(view_pages[0]);
          ++index) {
@@ -199,29 +191,6 @@ cluster_display_view_t side_pages_current_view(void)
                                                         memory_order_acquire);
 }
 
-static void page_loaded_event(lv_event_t *event)
-{
-    (void)event;
-    page_transitioning = false;
-}
-
-static void page_swipe_event(lv_event_t *event)
-{
-    const lv_event_code_t code = lv_event_get_code(event);
-    if (civic_active || page_transitioning ||
-        (code != LV_EVENT_GESTURE_LEFT && code != LV_EVENT_GESTURE_RIGHT)) {
-        return;
-    }
-    const bool next = code == LV_EVENT_GESTURE_LEFT;
-    switch_page_locked((side_page_t)((page + (next ? 1 : PAGE_COUNT - 1)) %
-                                     PAGE_COUNT));
-    page_transitioning = true;
-    lv_screen_load_anim(screens[page],
-                        next ? LV_SCREEN_LOAD_ANIM_MOVE_LEFT
-                             : LV_SCREEN_LOAD_ANIM_MOVE_RIGHT,
-                        250U, 0U, false);
-}
-
 void side_pages_create(lv_obj_t *screen, void *context)
 {
     config = context;
@@ -233,14 +202,10 @@ void side_pages_create(lv_obj_t *screen, void *context)
     side_speedometer_create(screens[PAGE_SPEEDOMETER]);
     screens[PAGE_PRESSURE] = lv_obj_create(NULL);
     pressure_page_create(screens[PAGE_PRESSURE], config->air);
-    screens[PAGE_AIR_RIDE] = lv_obj_create(NULL);
-    air_page_create(screens[PAGE_AIR_RIDE], config->air);
-    screens[PAGE_CLIMATE] = lv_obj_create(NULL);
-    climate_page_create(screens[PAGE_CLIMATE], config->climate);
+    side_air_init(config->air);
 
     static const side_page_t drawn_pages[] = {
-        PAGE_GAUGES, PAGE_PEAKS, PAGE_TIMER, PAGE_PRESSURE, PAGE_AIR_RIDE,
-        PAGE_CLIMATE,
+        PAGE_GAUGES, PAGE_PEAKS, PAGE_TIMER, PAGE_PRESSURE,
     };
     if (side_image_init(&classic_face, 480, 480, SIDE_BLOB(face_480_rgb565),
                         SIDE_BLOB(face_480_rgb565)) == ESP_OK) {
@@ -255,14 +220,6 @@ void side_pages_create(lv_obj_t *screen, void *context)
         }
     }
 
-    for (size_t index = 0; index < PAGE_COUNT; ++index) {
-        lv_obj_add_event_cb(screens[index], page_swipe_event,
-                            LV_EVENT_GESTURE_LEFT, NULL);
-        lv_obj_add_event_cb(screens[index], page_swipe_event,
-                            LV_EVENT_GESTURE_RIGHT, NULL);
-        lv_obj_add_event_cb(screens[index], page_loaded_event,
-                            LV_EVENT_SCREEN_LOADED, NULL);
-    }
     update_offline_locked();
 
     side_page_t first = PAGE_DATA;
@@ -270,7 +227,6 @@ void side_pages_create(lv_obj_t *screen, void *context)
     atomic_store_explicit(&current_view, config->first_view,
                           memory_order_release);
     page = first;
-    if (first == PAGE_AIR_RIDE) air_page_enter();
     if (first != PAGE_DATA) lv_screen_load(screens[first]);
 
     civic_screen = civic_page_create(config->display);
@@ -437,12 +393,22 @@ void side_pages_show_view(cluster_display_view_t view)
     side_page_t next;
     if (!page_for_view(view, &next)) return;
     if (side_display_lock(LOCK_TIMEOUT_MS) != ESP_OK) return;
-    if (civic_active) { /* the theme shows its gauge only */
+    /* The P4 resends the page every second; reloading the shown screen
+     * would redraw it. Civic EX shows its gauge only. */
+    if (civic_active || next == page) {
         side_display_unlock();
         return;
     }
     switch_page_locked(next);
     lv_screen_load(screens[page]);
+    side_display_unlock();
+}
+
+void side_pages_page_action(cluster_page_action_t action)
+{
+    if (side_display_lock(LOCK_TIMEOUT_MS) != ESP_OK) return;
+    if (action == CLUSTER_PAGE_ACTION_RESET_PEAKS) peaks_page_reset();
+    else if (action == CLUSTER_PAGE_ACTION_RESET_TIMER) timer_page_reset();
     side_display_unlock();
 }
 
@@ -537,17 +503,14 @@ void side_pages_apply_settings(const cluster_left_settings_t *settings)
         }
     }
     set_civic_locked(settings->theme == CLUSTER_THEME_CIVIC_EX);
-    air_page_set_graphite(graphite);
     pressure_page_apply_settings(settings);
-    climate_page_set_graphite(graphite);
     side_speedometer_set_graphite(graphite);
     side_speedometer_set_accent(settings->tach_rgb);
     update_offline_locked();
     side_display_unlock();
 }
 
-/* Built on the top layer so it covers whichever page is loaded, and
- * clickable so touches stop there. */
+/* Built on the top layer so it covers whichever page is loaded. */
 static void update_screen_create_locked(void)
 {
     lv_obj_t *cover = lv_obj_create(lv_layer_top());
