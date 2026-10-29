@@ -36,7 +36,7 @@ def push(host: str, theme: str) -> int:
             return 1
         stored = json.loads(body).get("size")
         print(f"{path.name}: {stored} bytes stored")
-    print(f"{theme} is on the P4's SD card. Pick it in the phone settings (Display > Theme).")
+    print(f"{theme} is on the P4's SD card. Pick it in the app: Settings > Theme & screens.")
     return 0
 
 
