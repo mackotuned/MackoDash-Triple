@@ -246,9 +246,10 @@ static void diagnostics_task(void *argument)
         cluster_wireless_get_stats(&link);
         char text[256];
         snprintf(text, sizeof(text),
-                 "internal %u free (lowest %u), PSRAM %u free; %s; P4 lost %u, "
+                 "view %u; internal %u free (lowest %u), PSRAM %u free; %s; P4 lost %u, "
                  "wifi drops %u (last reason %u), silence resets %u, "
                  "queue drops %u",
+                 (unsigned)side_pages_current_view(),
                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
                  (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), render,

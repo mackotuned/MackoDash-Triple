@@ -66,6 +66,20 @@ static bool page_transitioning;
 static uint32_t offline_rgb = 0x84868DU;
 static atomic_bool center_online = ATOMIC_VAR_INIT(false);
 static atomic_uint_fast32_t center_lost = ATOMIC_VAR_INIT(0);
+
+/* The network task only stores the newest sample; an LVGL timer applies it,
+ * so a slow frame never backs up the receive queue (lost heartbeats made
+ * the display think the P4 had gone). */
+#define VEHICLE_APPLY_MS 20U
+static portMUX_TYPE vehicle_lock = portMUX_INITIALIZER_UNLOCKED;
+static cluster_vehicle_fast_t pending_vehicle;
+static bool vehicle_pending;
+static void vehicle_apply(lv_timer_t *timer);
+
+/* The P4 resends the settings every second; only a new revision is applied
+ * (applying restyles every page and redraws whole backgrounds). */
+static bool settings_applied;
+static uint16_t applied_revision;
 static atomic_uint_fast8_t current_view = ATOMIC_VAR_INIT(CLUSTER_VIEW_DATA);
 static struct {
     lv_obj_t *cover;
@@ -260,6 +274,7 @@ void side_pages_create(lv_obj_t *screen, void *context)
     if (first != PAGE_DATA) lv_screen_load(screens[first]);
 
     civic_screen = civic_page_create(config->display);
+    lv_timer_create(vehicle_apply, VEHICLE_APPLY_MS, NULL);
     boot_cover_create();
     boot_state_us = esp_timer_get_time();
     boot_timer = lv_timer_create(boot_tick, 20, NULL);
@@ -502,7 +517,10 @@ void side_pages_apply_settings(const cluster_left_settings_t *settings)
             (uint8_t)atomic_load_explicit(&wanted_brightness,
                                           memory_order_acquire)));
     }
+    if (settings_applied && settings->revision == applied_revision) return;
     if (side_display_lock(LOCK_TIMEOUT_MS) != ESP_OK) return;
+    settings_applied = true;
+    applied_revision = settings->revision;
     const bool graphite = settings->theme == CLUSTER_THEME_GRAPHITE;
     if (side_image_set_boost(settings->side_boost)) {
         side_palette_refresh();
@@ -594,12 +612,26 @@ void side_pages_update_vehicle(const cluster_vehicle_fast_t *vehicle)
         vehicle->speed_tenths_kph,
         vehicle_data_channel_valid(vehicle->valid_channels,
                                    VEHICLE_DATA_SPEED));
-    if (side_display_lock(LOCK_TIMEOUT_MS) != ESP_OK) return;
-    /* Every data page keeps tracking (peaks, timer) even while another
-     * page is on screen. */
+    taskENTER_CRITICAL(&vehicle_lock);
+    pending_vehicle = *vehicle;
+    vehicle_pending = true;
+    taskEXIT_CRITICAL(&vehicle_lock);
+}
+
+/* LVGL timer: hands the newest sample to the pages. Every data page keeps
+ * tracking (peaks, timer) even while another page is on screen. */
+static void vehicle_apply(lv_timer_t *timer)
+{
+    (void)timer;
+    cluster_vehicle_fast_t vehicle;
+    taskENTER_CRITICAL(&vehicle_lock);
+    const bool fresh = vehicle_pending;
+    vehicle = pending_vehicle;
+    vehicle_pending = false;
+    taskEXIT_CRITICAL(&vehicle_lock);
+    if (!fresh) return;
     for (size_t index = 0; index < DATA_PAGE_COUNT; ++index) {
-        data_pages[index]->update(vehicle);
+        data_pages[index]->update(&vehicle);
     }
-    civic_page_update(vehicle);
-    side_display_unlock();
+    civic_page_update(&vehicle);
 }
