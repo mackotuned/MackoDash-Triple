@@ -36,6 +36,15 @@ typedef struct {
 
 esp_err_t cluster_wireless_start(const cluster_wireless_config_t *config);
 bool cluster_wireless_ready(void);
+
+/* Link health since boot, for diagnostics. */
+typedef struct {
+    uint32_t disconnects;      /* Wi-Fi station disconnect events */
+    uint8_t last_reason;       /* wifi_err_reason_t of the latest one */
+    uint32_t silence_resets;   /* links dropped because the P4 went quiet */
+    uint32_t queue_drops;      /* frames lost because the receive queue was full */
+} cluster_wireless_stats_t;
+void cluster_wireless_get_stats(cluster_wireless_stats_t *stats);
 esp_err_t cluster_wireless_send(cluster_wireless_role_t destination,
                                 const void *frame, size_t frame_size);
 esp_err_t cluster_wireless_receive(void *frame, size_t frame_capacity,

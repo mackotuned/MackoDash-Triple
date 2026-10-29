@@ -80,6 +80,8 @@ void side_pages_show_view(cluster_display_view_t view);
 /* The page on screen, as a view; lock-free. */
 cluster_display_view_t side_pages_current_view(void);
 void side_pages_set_center_online(bool online);
+/* How many times the P4 has gone offline since boot. */
+uint32_t side_pages_center_lost_count(void);
 void side_pages_apply_settings(const cluster_left_settings_t *settings);
 void side_pages_update_vehicle(const cluster_vehicle_fast_t *vehicle);
 /* A CLUSTER_MSG_BOOT phase from the P4 (synchronized boot screen). */

@@ -65,6 +65,7 @@ static side_page_t page;
 static bool page_transitioning;
 static uint32_t offline_rgb = 0x84868DU;
 static atomic_bool center_online = ATOMIC_VAR_INIT(false);
+static atomic_uint_fast32_t center_lost = ATOMIC_VAR_INIT(0);
 static atomic_uint_fast8_t current_view = ATOMIC_VAR_INIT(CLUSTER_VIEW_DATA);
 static struct {
     lv_obj_t *cover;
@@ -110,6 +111,11 @@ static TaskHandle_t civic_loader;
 
 static void boot_cover_create(void);
 static void boot_tick(lv_timer_t *timer);
+
+uint32_t side_pages_center_lost_count(void)
+{
+    return atomic_load_explicit(&center_lost, memory_order_relaxed);
+}
 
 bool side_pages_center_online(void)
 {
@@ -427,6 +433,10 @@ void side_pages_show_view(cluster_display_view_t view)
 
 void side_pages_set_center_online(bool online)
 {
+    if (!online && atomic_exchange_explicit(&center_online, false,
+                                            memory_order_acq_rel)) {
+        atomic_fetch_add_explicit(&center_lost, 1, memory_order_relaxed);
+    }
     atomic_store_explicit(&center_online, online, memory_order_release);
     int64_t never = 0;
     if (online) {

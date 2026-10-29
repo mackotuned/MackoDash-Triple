@@ -59,6 +59,10 @@ static atomic_int_fast64_t disconnected_at_us = ATOMIC_VAR_INIT(0);
 /* An attempt is under way; another connect call would abort it. */
 static atomic_bool connect_pending = ATOMIC_VAR_INIT(false);
 static atomic_int_fast64_t last_center_rx_us = ATOMIC_VAR_INIT(0);
+static atomic_uint_fast32_t stat_disconnects = ATOMIC_VAR_INIT(0);
+static atomic_uint_fast8_t stat_last_reason = ATOMIC_VAR_INIT(0);
+static atomic_uint_fast32_t stat_silence_resets = ATOMIC_VAR_INIT(0);
+static atomic_uint_fast32_t stat_queue_drops = ATOMIC_VAR_INIT(0);
 
 /* Fixed addresses above the P4's DHCP pool (.2-.101). With DHCP, a board
  * rejoining a restarted P4 asks to renew its old lease, the fresh server
@@ -107,6 +111,13 @@ static void station_event(void *argument, esp_event_base_t event_base,
     if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_DISCONNECTED) {
         atomic_store_explicit(&transport_ready, false, memory_order_release);
         atomic_store_explicit(&connect_pending, false, memory_order_release);
+        atomic_fetch_add_explicit(&stat_disconnects, 1, memory_order_relaxed);
+        if (event_data) {
+            atomic_store_explicit(
+                &stat_last_reason,
+                ((const wifi_event_sta_disconnected_t *)event_data)->reason,
+                memory_order_relaxed);
+        }
         int64_t expected = 0;
         if (atomic_exchange_explicit(&station_connected, false,
                                      memory_order_acq_rel)) {
@@ -151,6 +162,10 @@ static esp_err_t initialize_wifi(esp_netif_t **station_netif)
     wifi_init_config_t wifi_config = WIFI_INIT_CONFIG_DEFAULT();
     error = esp_wifi_init(&wifi_config);
     if (error != ESP_OK && error != ESP_ERR_WIFI_INIT_STATE) return error;
+    /* No Wi-Fi settings in flash: flash writes pause the cache, which on
+     * the side displays stalls the RGB panel's feed. */
+    ESP_RETURN_ON_ERROR(esp_wifi_set_storage(WIFI_STORAGE_RAM), TAG,
+                        "keep Wi-Fi settings in RAM");
     ESP_RETURN_ON_ERROR(esp_wifi_set_mode(WIFI_MODE_STA), TAG,
                         "set station mode");
     if (transport_config.station_mac) {
@@ -288,7 +303,7 @@ static void receive_task(void *argument)
         cluster_wireless_queue_item_t item = {.size = frame_size};
         memcpy(item.frame, packet.frame, item.size);
         if (xQueueSend(receive_queue, &item, 0) != pdTRUE) {
-            ESP_LOGW(TAG, "Receive queue full");
+            atomic_fetch_add_explicit(&stat_queue_drops, 1, memory_order_relaxed);
         }
     }
 }
@@ -312,6 +327,8 @@ static void reconnect_supervise(void)
                 ESP_LOGW(TAG, "No word from the P4 for %lld ms; rejoining",
                          (long long)((now - quiet_from) / 1000));
                 connected_since_us = 0;
+                atomic_fetch_add_explicit(&stat_silence_resets, 1,
+                                          memory_order_relaxed);
                 esp_wifi_disconnect();
             }
             continue;
@@ -389,6 +406,17 @@ esp_err_t cluster_wireless_start(const cluster_wireless_config_t *config)
         return ESP_ERR_NO_MEM;
     }
     return ESP_OK;
+}
+
+void cluster_wireless_get_stats(cluster_wireless_stats_t *stats)
+{
+    *stats = (cluster_wireless_stats_t){
+        .disconnects = atomic_load_explicit(&stat_disconnects, memory_order_relaxed),
+        .last_reason = atomic_load_explicit(&stat_last_reason, memory_order_relaxed),
+        .silence_resets = atomic_load_explicit(&stat_silence_resets,
+                                               memory_order_relaxed),
+        .queue_drops = atomic_load_explicit(&stat_queue_drops, memory_order_relaxed),
+    };
 }
 
 bool cluster_wireless_ready(void)

@@ -11,7 +11,9 @@ CONFIG_SPIRAM_FETCH_INSTRUCTIONS=y
 # (shared bus), so code and read-only data run from PSRAM. Images are
 # embedded compressed to keep that copy small.
 CONFIG_SPIRAM_RODATA=y
-CONFIG_LCD_RGB_RESTART_IN_VSYNC=y
+# Restarting the panel every VSYNC dropped frames (blanking) and tore;
+# the drift it guarded against came from drawing load, since fixed.
+# CONFIG_LCD_RGB_RESTART_IN_VSYNC is not set
 CONFIG_ESP32S3_DATA_CACHE_LINE_64B=y
 CONFIG_ESP32S3_DATA_CACHE_LINE_SIZE=64
 CONFIG_LV_FONT_MONTSERRAT_24=y

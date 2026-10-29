@@ -242,13 +242,19 @@ static void diagnostics_task(void *argument)
         vTaskDelay(pdMS_TO_TICKS(5000));
         char render[96];
         side_display_render_summary(render, sizeof(render));
-        char text[192];
+        cluster_wireless_stats_t link;
+        cluster_wireless_get_stats(&link);
+        char text[256];
         snprintf(text, sizeof(text),
-                 "internal %u free (largest %u, lowest %u), PSRAM %u free; %s",
+                 "internal %u free (lowest %u), PSRAM %u free; %s; P4 lost %u, "
+                 "wifi drops %u (last reason %u), silence resets %u, "
+                 "queue drops %u",
                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
-                 (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
                  (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
-                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), render);
+                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), render,
+                 (unsigned)side_pages_center_lost_count(),
+                 (unsigned)link.disconnects, (unsigned)link.last_reason,
+                 (unsigned)link.silence_resets, (unsigned)link.queue_drops);
         ESP_LOGI(TAG, "%s", text);
         post_diagnostics(board, text);
     }

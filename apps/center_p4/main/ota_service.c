@@ -279,7 +279,7 @@ static esp_err_t report_handler(httpd_req_t *request)
 /* Latest diagnostics line per board (memory, drawing load), so problems
  * can be read over Wi-Fi without a USB cable. */
 #define DIAG_BOARDS 4U
-#define DIAG_TEXT 192U
+#define DIAG_TEXT 288U
 static struct {
     char board[12];
     char text[DIAG_TEXT];
