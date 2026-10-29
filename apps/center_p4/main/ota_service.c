@@ -296,6 +296,21 @@ static esp_err_t status_handler(httpd_req_t *request)
     cJSON_AddStringToObject(json, "version", copy.version);
     cJSON_AddStringToObject(json, "centerVersion",
                             esp_app_get_description()->version);
+    static const char *const reasons[] = {
+        [ESP_RST_UNKNOWN] = "unknown", [ESP_RST_POWERON] = "power on",
+        [ESP_RST_EXT] = "external", [ESP_RST_SW] = "software restart",
+        [ESP_RST_PANIC] = "crash", [ESP_RST_INT_WDT] = "interrupt watchdog",
+        [ESP_RST_TASK_WDT] = "task watchdog", [ESP_RST_WDT] = "watchdog",
+        [ESP_RST_DEEPSLEEP] = "deep sleep", [ESP_RST_BROWNOUT] = "brownout",
+        [ESP_RST_SDIO] = "SDIO",
+    };
+    const esp_reset_reason_t reason = esp_reset_reason();
+    cJSON_AddStringToObject(json, "centerResetReason",
+                            (size_t)reason < sizeof(reasons) / sizeof(reasons[0]) &&
+                                    reasons[reason]
+                                ? reasons[reason] : "other");
+    cJSON_AddNumberToObject(json, "centerUptimeS",
+                            (double)(esp_timer_get_time() / 1000000LL));
     return send_json(request, NULL, json);
 }
 

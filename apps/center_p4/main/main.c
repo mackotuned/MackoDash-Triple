@@ -58,9 +58,11 @@ static bool hondata_self_test(void)
            vehicle.afr_thousandths == 14692U;
 }
 
+static esp_err_t sd_mount_result = ESP_FAIL;
+
 static void start_logging(void)
 {
-    esp_err_t error = bsp_sdcard_mount();
+    esp_err_t error = sd_mount_result;
     if (error == ESP_OK) error = hondata_logger_init(BSP_SD_MOUNT_POINT);
     if (error != ESP_OK) {
         ESP_LOGE(TAG, "SD card unavailable; recording disabled: %s",
@@ -116,6 +118,8 @@ void app_main(void)
     ESP_ERROR_CHECK(settings_service_start(center_display_settings_changed,
                                            NULL, air_link_web_state,
                                            air_link_web_command, NULL));
+    /* Before the display: SD themes load their faces from the card. */
+    sd_mount_result = bsp_sdcard_mount();
     center_display_start();
     const cluster_wireless_config_t wireless_config = {
         .role = CLUSTER_WIRELESS_ROLE_CENTER,

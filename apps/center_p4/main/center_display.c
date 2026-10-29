@@ -88,6 +88,8 @@ static struct {
     bool loaded;
     bool active;
 } civic;
+
+static void civic_try_load(void);
 static esp_lv_decoder_handle_t image_decoder;
 
 /* Owned by the LVGL task: a copy of the settings, refreshed when they change. */
@@ -221,13 +223,8 @@ static void apply_settings_locked(void)
     const size_t theme = graphite ? CLUSTER_THEME_GRAPHITE
                                   : CLUSTER_THEME_CLASSIC;
     civic.active = settings.appearance.theme == CLUSTER_THEME_CIVIC_EX;
-    if (civic.active && !civic.loaded) {
-        civic.loaded = theme_service_load_rgb565("civic_ex", "tach_800.rgb565",
-                                                 800, 800, &civic.image) == ESP_OK;
-        if (civic.loaded) lv_image_set_src(civic.face, &civic.image);
-    }
+    civic_try_load();
     lv_obj_set_hidden(civic.layer, !civic.active);
-    lv_obj_set_hidden(civic.missing, civic.loaded);
     lv_obj_t *const builtin_parts[] = {
         rpm_scale, rpm_needle_hub, gear_caption, gear_label, odo_caption,
         odo_window, vtec_led, shift_led,
@@ -328,6 +325,7 @@ static void status_update(lv_timer_t *timer)
     if (atomic_load_explicit(&settings_pending, memory_order_acquire)) {
         apply_settings_locked();
     }
+    civic_try_load();
     if (!atomic_load_explicit(&display_ready, memory_order_acquire)) return;
 
     vehicle_fast_state_t vehicle;
@@ -516,6 +514,21 @@ static void civic_create(lv_obj_t *screen)
     lv_obj_set_style_bg_color(shine, lv_color_hex(0x2E2E33), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(shine, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_hidden(civic.layer, true);
+}
+
+/* Loads the face from the SD card; retried from status_update until it
+ * is there (the card can be pushed after the theme was picked). */
+static void civic_try_load(void)
+{
+    static uint32_t last_try_ms;
+    if (!civic.active || civic.loaded) return;
+    const uint32_t now = uptime_ms();
+    if (last_try_ms != 0U && now - last_try_ms < 2000U) return;
+    last_try_ms = now;
+    civic.loaded = theme_service_load_rgb565("civic_ex", "tach_800.rgb565",
+                                             800, 800, &civic.image) == ESP_OK;
+    if (civic.loaded) lv_image_set_src(civic.face, &civic.image);
+    lv_obj_set_hidden(civic.missing, civic.loaded);
 }
 
 static void dial_create(lv_obj_t *screen)
