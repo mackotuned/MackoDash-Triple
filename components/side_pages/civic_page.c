@@ -93,14 +93,14 @@ static void civic_frame(lv_timer_t *timer)
     gauge_frame(&temp, now_ms);
 }
 
-/* Honda's gauge sits mid-scale across the normal range. */
+/* The Classic water gauge's scale: empty at 60 F, the middle at 185 F,
+ * full at 225 F (see water_segment_count in data_page.c). */
 static float temp_level(int16_t tenths_c)
 {
-    const float c = (float)tenths_c / 10.0f;
-    if (c <= 40.0f) return 0.0f;
-    if (c < 75.0f) return (c - 40.0f) / 35.0f * 45.0f;
-    if (c <= 105.0f) return 45.0f + (c - 75.0f) / 30.0f * 10.0f;
-    if (c < 125.0f) return 55.0f + (c - 105.0f) / 20.0f * 45.0f;
+    const float f = (float)side_tenths_c_to_tenths_f(tenths_c) / 10.0f;
+    if (f <= 60.0f) return 0.0f;
+    if (f <= 185.0f) return (f - 60.0f) / 125.0f * 50.0f;
+    if (f < 225.0f) return 50.0f + (f - 185.0f) / 40.0f * 50.0f;
     return 100.0f;
 }
 
