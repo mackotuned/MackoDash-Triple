@@ -92,6 +92,7 @@ void cluster_settings_set_screen_defaults(cluster_settings_t *settings)
     layout->popup_seconds = 4U;
     layout->popup_climate = true;
     layout->popup_air = true;
+    layout->civic_trim = CLUSTER_CIVIC_TRIM_EX;
 }
 
 static uint16_t clamp_u16(uint16_t value, uint16_t minimum, uint16_t maximum)
@@ -264,6 +265,10 @@ bool cluster_settings_validate(cluster_settings_t *settings)
     }
     if (!cluster_settings_side_view_valid(layout->right_view)) {
         layout->right_view = VIEW_DATA;
+        unchanged = false;
+    }
+    if (layout->civic_trim >= CLUSTER_CIVIC_TRIM_COUNT) {
+        layout->civic_trim = CLUSTER_CIVIC_TRIM_EX;
         unchanged = false;
     }
     if (layout->popup_seconds < CLUSTER_POPUP_SECONDS_MIN ||

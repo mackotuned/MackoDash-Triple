@@ -1,0 +1,732 @@
+"""
+Civic EK cluster faces, split across the three round screens, in four
+trims that share one layout:
+
+  center 800 : tachometer, drum odometer and trip below the hub
+  left   480 : speedometer (MPH)
+  right  480 : fuel (left) and coolant temperature (right), as in the EK pod
+
+Two styles share the layout:
+  ex       the US EX cluster: charcoal plastic, periwinkle band
+All print is Microgramma, the square-cornered face of 1990s Honda clusters.
+  classic  Si and Type R: the Classic theme's woven black face, Microgramma
+           numerals, segmented red band and hatched red zone, the trim's
+           badge at the bottom of the speedo
+  spoon    the Spoon Sports cluster: slate-blue face, white EK numerals,
+           orange hatched block and red wedge at the redline, green needles
+Logos: put si.png, type_r.png and spoon.png in src/logos/ and they replace
+the printed badges.
+The firmware draws the needles and counter digits; the *_preview.png files
+add them for checking.
+
+Usage: python make_civic_ek.py [trim ...]     (default: all trims)
+Outputs: ../<trim>/tach_800.png, speedo_480.png, fueltemp_480.png,
+         *_preview.png and layout.json
+"""
+import json
+import math
+import os
+import random
+import sys
+
+import numpy as np
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
+
+SS = 3
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+FONT = os.path.join(HERE, "VarelaRound-Regular.ttf")
+
+SPEEDO_SWEEP = (-128, 128)   # degrees clockwise from 12 o'clock
+TACH_SWEEP = (-125, 125)
+
+WOVEN = ((26, 26, 28), (11, 11, 12))
+CLASSIC_WHITE = (236, 236, 231)
+CLASSIC_RED = (232, 30, 30)
+
+TRIMS = {
+    # The US EX cluster: charcoal moulded plastic, periwinkle band.
+    "ex": dict(name="EX", style="ex", face=((64, 64, 69), (38, 38, 42)), texture="grain",
+               band=(96, 99, 172), red=(226, 86, 58), ink=(242, 242, 238),
+               needle=(238, 238, 234), tach_max=8, red_from=7000, speedo_max=120),
+    "si": dict(name="Si", style="classic", face=WOVEN, texture="woven", band=None,
+               red=CLASSIC_RED, ink=CLASSIC_WHITE, needle=(236, 92, 40),
+               tach_max=9, red_from=8000, speedo_max=160, badge="si"),
+    "type_r": dict(name="Type R", style="classic", face=WOVEN, texture="woven", band=None,
+                   red=CLASSIC_RED, ink=CLASSIC_WHITE, needle=(255, 204, 0),
+                   tach_max=10, red_from=8500, speedo_max=180, badge="type_r"),
+    # From the Spoon Sports EK cluster.
+    "spoon": dict(name="Spoon", style="spoon", face=((52, 62, 84), (30, 36, 52)), texture="grain",
+                  band=None, red=(222, 36, 30), ink=(240, 240, 236), needle=(120, 226, 60),
+                  accent=(120, 226, 60), hatch=(246, 178, 26),
+                  tach_max=11, red_from=9000, speedo_max=160, badge="spoon"),
+}
+
+MICRO = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "Windows", "Fonts",
+                     "Microgramma D Extended Bold.otf")
+if not os.path.exists(MICRO):
+    MICRO = "C:/Windows/Fonts/bahnschrift.ttf"
+BLACK = "C:/Windows/Fonts/ariblk.ttf"
+LOGOS = os.path.join(HERE, "logos")
+
+# Drum counters (center screen): the odometer's six drums above the hub, the
+# trip's four below it (the last is the white tenths drum).
+ODO_BOX = (304, 282, 496, 328)
+TRIP_BOX = (340, 488, 460, 526)
+
+
+def polar(c, r, deg):
+    a = math.radians(deg - 90)
+    return c[0] + r * math.cos(a), c[1] + r * math.sin(a)
+
+
+def angle(value, top, sweep):
+    return sweep[0] + (sweep[1] - sweep[0]) * value / top
+
+
+def font(px):
+    return ImageFont.truetype(FONT, int(px * SS))
+
+
+def gray(arr):
+    return Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), "L")
+
+
+def texture(kind, S, seed):
+    """Brightness offsets around 128 for the face material."""
+    rnd = np.random.default_rng(seed)
+    y, x = np.mgrid[0:S, 0:S].astype(np.float32)
+    if kind == "grain":   # moulded matte plastic: fine even grain
+        fine = rnd.normal(0, 4.0, (S // 2, S // 2)).astype(np.float32)
+        layer = gray(128 + fine).resize((S, S), Image.BICUBIC).filter(ImageFilter.GaussianBlur(SS * 0.5))
+        return layer
+    if kind == "brushed":  # concentric brushing around the centre
+        r = np.hypot(x - S / 2, y - S / 2)
+        rings = rnd.normal(0, 7.0, int(S)).astype(np.float32)
+        rings = np.convolve(rings, np.ones(3) / 3, mode="same")
+        base = rings[np.clip(r.astype(np.int32), 0, S - 1)]
+        return gray(128 + base + rnd.normal(0, 1.5, (S, S)))
+    if kind == "carbon":   # 2x2 twill weave, the tows shaded like round fibres
+        cell = 10 * SS
+        i, j = (x // cell).astype(np.int32), (y // cell).astype(np.int32)
+        across_x = ((i + j) % 4) < 2
+        fx, fy = (x % cell) / cell, (y % cell) / cell
+        shade = np.where(across_x, np.sin(np.pi * fy), np.sin(np.pi * fx))
+        glint = np.where(across_x, 1.0, 0.55)  # the light catches one direction more
+        weave = 128 + (shade * 26 - 13) * glint
+        return gray(weave + rnd.normal(0, 2.0, (S, S))).filter(ImageFilter.GaussianBlur(SS * 0.4))
+    if kind == "woven":   # the Classic theme's fine woven grid
+        cell = 4 * SS
+        tile = Image.new("L", (cell * 2, cell * 2), 128)
+        td = ImageDraw.Draw(tile)
+        td.rectangle([0, 0, cell - 1, cell - 1], fill=146)
+        td.rectangle([cell, cell, 2 * cell - 1, 2 * cell - 1], fill=146)
+        td.rectangle([cell, 0, 2 * cell - 1, cell - 1], fill=112)
+        td.rectangle([0, cell, cell - 1, 2 * cell - 1], fill=112)
+        for k in (0, cell):
+            td.line([(k, 0), (k, 2 * cell)], fill=96, width=max(1, SS // 2))
+            td.line([(0, k), (2 * cell, k)], fill=96, width=max(1, SS // 2))
+        tile = tile.filter(ImageFilter.GaussianBlur(SS * 0.45))
+        tex = Image.new("L", (S, S))
+        for yy in range(0, S, tile.height):
+            for xx in range(0, S, tile.width):
+                tex.paste(tile, (xx, yy))
+        return tex.point(lambda v: int(128 + (v - 128) * 0.24))
+    # smooth: printed white card, barely any grain
+    return gray(128 + rnd.normal(0, 1.6, (S, S))).filter(ImageFilter.GaussianBlur(SS * 0.6))
+
+
+class Face:
+    """One round screen drawn at SS times its size."""
+
+    def __init__(self, size, trim):
+        self.size, self.t = size, trim
+        self.S = size * SS
+        self.c = (self.S / 2, self.S / 2)
+        self.img = self._face()
+
+    def s(self, v):
+        return v * SS
+
+    def _classic_face(self):
+        """The Classic theme's face: same colour, weave, top light and vignette."""
+        S, c = self.S, self.S / 2
+        k = SS * (self.size / 2) / 372  # Classic design units -> supersampled px
+        face_rgb = (19, 19, 21)
+        tex = texture("woven", S, 0)
+        face = Image.merge("RGB", [tex.point(lambda v, ch=ch: max(0, min(255, ch + v - 128))) for ch in face_rgb])
+        light = Image.new("L", (S, S), 0)
+        ImageDraw.Draw(light).ellipse([c - 300 * k, c - 390 * k, c + 300 * k, c + 130 * k], fill=255)
+        light = light.filter(ImageFilter.GaussianBlur(110 * k))
+        face = Image.composite(ImageChops.add(face, Image.new("RGB", (S, S), (9, 9, 10))), face, light)
+        g = Image.radial_gradient("L").resize((S, S), Image.BILINEAR)
+        lut = [int(120 * min(1, max(0, (v / 255 * (S / 2) / k - 200) / (372 - 200)))) for v in range(256)]
+        return Image.composite(Image.new("RGB", (S, S), (4, 4, 5)), face, g.point(lut))
+
+    def _face(self):
+        S, t = self.S, self.t
+        if t["texture"] == "woven":
+            return self._classic_face()
+        # radial falloff from the face colour to its edge colour, soft top light
+        y, x = np.mgrid[0:S, 0:S].astype(np.float32)
+        r = np.hypot(x - S / 2, (y - S * 0.42) * 1.08) / (S / 2)
+        mix = np.clip(r ** 1.6, 0, 1)
+        a, b = np.array(t["face"][0], np.float32), np.array(t["face"][1], np.float32)
+        rgb = a[None, None, :] * (1 - mix[..., None]) + b[None, None, :] * mix[..., None]
+        tex = np.asarray(texture(t["texture"], S, len(t["name"])), np.float32) - 128
+        rgb += tex[..., None]
+        face = Image.fromarray(np.clip(rgb, 0, 255).astype(np.uint8), "RGB")
+        # the round screen is the bezel: only a faint falloff at the very edge
+        shadow = Image.new("L", (S, S), 255)
+        ImageDraw.Draw(shadow).ellipse([self.s(5), self.s(5), S - self.s(5), S - self.s(5)], fill=0)
+        shadow = shadow.filter(ImageFilter.GaussianBlur(self.s(5))).point(lambda v: int(v * 0.45))
+        edge = tuple(int(c * 0.4) for c in t["face"][1])
+        return Image.composite(Image.new("RGB", (S, S), edge), face, shadow)
+
+    def ink(self, color, draw_fn, soften=0.35):
+        """Draws into a mask, softens it a touch like print, composites."""
+        mask = Image.new("L", self.img.size, 0)
+        draw_fn(ImageDraw.Draw(mask))
+        if soften:
+            mask = mask.filter(ImageFilter.GaussianBlur(SS * soften))
+        self.img = Image.composite(Image.new("RGB", self.img.size, color), self.img, mask)
+
+    def band(self, c, r_out, r_in, a0, a1, color):
+        def draw(d):
+            steps = max(8, int(abs(a1 - a0) * 3))
+            outer = [polar(c, self.s(r_out), a0 + (a1 - a0) * i / steps) for i in range(steps + 1)]
+            inner = [polar(c, self.s(r_in), a1 - (a1 - a0) * i / steps) for i in range(steps + 1)]
+            d.polygon(outer + inner, fill=255)
+        self.ink(color, draw)
+
+    def tick(self, c, r0, r1, deg, width, color):
+        self.ink(color, lambda d: d.line([polar(c, self.s(r0), deg), polar(c, self.s(r1), deg)],
+                                         fill=255, width=int(self.s(width))))
+
+    def glyph(self, txt, cap, squeeze=1.0, italic=0.0, face=None):
+        """Text as an L mask with the given cap height (final px), squeezed."""
+        f = ImageFont.truetype(face or MICRO, int(self.s(cap) * 1.5))
+        l, t, r, b = f.getbbox(txt)
+        pad = int(self.s(8))
+        m = Image.new("L", (r - l + 2 * pad, b - t + 2 * pad), 0)
+        ImageDraw.Draw(m).text((pad - l, pad - t), txt, font=f, fill=255)
+        m = m.crop(m.getbbox())
+        hb = f.getbbox("H")
+        k = self.s(cap) / (hb[3] - hb[1])
+        m = m.resize((max(1, int(m.width * k * squeeze)), max(1, int(m.height * k))), Image.LANCZOS)
+        if italic:
+            w2 = int(m.width + italic * m.height)
+            m = m.transform((w2, m.height), Image.AFFINE, (1, italic, -italic * m.height, 0, 1, 0),
+                            Image.BICUBIC)
+        return m
+
+    def stamp(self, color, mask, xy):
+        """Prints a glyph mask centred on xy (final px)."""
+        layer = Image.new("L", self.img.size, 0)
+        layer.paste(mask, (int(self.s(xy[0]) - mask.width / 2), int(self.s(xy[1]) - mask.height / 2)))
+        self.ink(color, lambda d: None, soften=0)  # keeps ink() signature users happy
+        layer = layer.filter(ImageFilter.GaussianBlur(SS * 0.35))
+        self.img = Image.composite(Image.new("RGB", self.img.size, color), self.img, layer)
+
+    def numeral(self, txt, cap, deg, center, r_in, gap, color, squeeze=0.74):
+        """A numeral whose nearest edge sits gap inside r_in, whatever its width."""
+        m = self.glyph(txt, cap, squeeze)
+        a = math.radians(deg)
+        w, h = m.width / SS, m.height / SS
+        ext = abs(w / 2 * math.sin(a)) + abs(h / 2 * math.cos(a))
+        self.stamp(color, m, polar(center, r_in - gap - ext, deg))
+
+    def text(self, xy, txt, px, color, anchor="mm", spacing=None):
+        """Microgramma, squeezed like the Classic numerals; px is the old
+        Varela size, kept so the layout reads the same."""
+        if spacing is None and anchor == "mm":
+            self.stamp(color, self.glyph(txt, px * 0.66, 0.74), xy)
+            return
+
+        def draw(d):
+            if spacing is None:
+                d.text((self.s(xy[0]), self.s(xy[1])), txt, font=font(px), fill=255, anchor=anchor)
+                return
+            f = font(px)
+            widths = [f.getlength(ch) for ch in txt]
+            total = sum(widths) + self.s(spacing) * (len(txt) - 1)
+            x = self.s(xy[0]) - total / 2
+            for ch, w in zip(txt, widths):
+                d.text((x, self.s(xy[1])), ch, font=f, fill=255, anchor="lm")
+                x += w + self.s(spacing)
+        self.ink(color, draw)
+
+    def screw(self, xy, r):
+        x, y, R = self.s(xy[0]), self.s(xy[1]), self.s(r)
+        shadow = Image.new("L", self.img.size, 0)
+        ImageDraw.Draw(shadow).ellipse([x - R, y - R + SS * 1.5, x + R, y + R + SS * 2.5], fill=150)
+        shadow = shadow.filter(ImageFilter.GaussianBlur(SS * 1.8))
+        self.img = Image.composite(Image.new("RGB", self.img.size, (12, 12, 13)), self.img, shadow)
+        d = ImageDraw.Draw(self.img)
+        d.ellipse([x - R, y - R, x + R, y + R], fill=(36, 36, 39))
+        head = R * 0.74
+        d.ellipse([x - head, y - head, x + head, y + head], fill=(9, 9, 10))
+        d.arc([x - head * 0.8, y - head * 0.8, x + head * 0.8, y + head * 0.8], 200, 290,
+              fill=(46, 46, 50), width=max(1, int(SS * 0.8)))
+
+    def hub(self, xy, r):
+        """Matte black needle cap."""
+        x, y, R = self.s(xy[0]), self.s(xy[1]), self.s(r)
+        shadow = Image.new("L", self.img.size, 0)
+        ImageDraw.Draw(shadow).ellipse([x - R, y - R + SS * 2, x + R, y + R + SS * 4], fill=170)
+        shadow = shadow.filter(ImageFilter.GaussianBlur(SS * 3))
+        self.img = Image.composite(Image.new("RGB", self.img.size, (10, 10, 11)), self.img, shadow)
+        cap = Image.new("L", self.img.size, 0)
+        ImageDraw.Draw(cap).ellipse([x - R, y - R, x + R, y + R], fill=255)
+        shine = Image.new("L", self.img.size, 0)
+        ImageDraw.Draw(shine).ellipse([x - R * 0.7, y - R * 0.8, x + R * 0.2, y - R * 0.05], fill=90)
+        shine = ImageChops.multiply(shine.filter(ImageFilter.GaussianBlur(R * 0.3)), cap)
+        self.img = Image.composite(Image.new("RGB", self.img.size, (12, 12, 13)), self.img, cap)
+        self.img = Image.composite(Image.new("RGB", self.img.size, (44, 44, 48)), self.img, shine)
+
+    def drum_window(self, box, cells, white_last):
+        """OEM rolling counter: one recessed window of narrow drums."""
+        x0, y0, x1, y1 = box
+        d = ImageDraw.Draw(self.img)
+        d.rounded_rectangle([self.s(x0 - 4), self.s(y0 - 4), self.s(x1 + 4), self.s(y1 + 4)],
+                            radius=self.s(4), fill=(70, 70, 75))
+        d.rounded_rectangle([self.s(x0 - 2.5), self.s(y0 - 2.5), self.s(x1 + 2.5), self.s(y1 + 2.5)],
+                            radius=self.s(3), fill=(6, 6, 7))
+        width = (x1 - x0) / cells
+        h = int(self.s(y1 - y0))
+        # each drum is a cylinder: dark at the top and bottom, a soft highlight above centre
+        curve = np.array([1 - math.sin(math.pi * (i + 0.5) / h) ** 0.9 for i in range(h)], np.float32)
+        for i in range(cells):
+            left, right = int(self.s(x0 + i * width)), int(self.s(x0 + (i + 1) * width))
+            fill = (226, 226, 220) if white_last and i == cells - 1 else (14, 14, 15)
+            d.rectangle([left, int(self.s(y0)), right, int(self.s(y0)) + h], fill=fill)
+            shade = gray(np.repeat((curve * 210)[:, None], right - left, axis=1))
+            region = self.img.crop((left, int(self.s(y0)), right, int(self.s(y0)) + h))
+            region = Image.composite(Image.new("RGB", region.size, (0, 0, 0)), region, shade)
+            self.img.paste(region, (left, int(self.s(y0))))
+            d = ImageDraw.Draw(self.img)
+            if i:  # thin gap between drums
+                d.line([left, int(self.s(y0)), left, int(self.s(y0)) + h], fill=(0, 0, 0),
+                       width=max(1, int(SS * 0.9)))
+        return width
+
+    def lens_glare(self):
+        S = self.S
+        glare = Image.new("L", (S, S), 0)
+        ImageDraw.Draw(glare).ellipse([-S * 0.25, -S * 0.62, S * 1.05, S * 0.32], fill=255)
+        cut = Image.new("L", (S, S), 0)
+        ImageDraw.Draw(cut).ellipse([-S * 0.18, -S * 0.5, S * 1.15, S * 0.40], fill=255)
+        glare = ImageChops.subtract(glare, cut).filter(ImageFilter.GaussianBlur(S * 0.03))
+        self.img = Image.composite(Image.new("RGB", (S, S), (255, 255, 255)), self.img,
+                                   glare.point(lambda v: int(v * 0.06)))
+
+    def save(self, folder, name):
+        if self.t["texture"] != "woven":  # the Classic face has no glare
+            self.lens_glare()
+        out = self.img.resize((self.size, self.size), Image.LANCZOS)
+        out.save(os.path.join(folder, name))
+        return out
+
+
+def needle(img, c, length, tail, deg, width, color):
+    """Tapered needle over the hub (preview only)."""
+    big = img.resize((img.width * SS, img.height * SS), Image.BICUBIC)
+    cc = (c[0] * SS, c[1] * SS)
+    tip, back = polar(cc, length * SS, deg), polar(cc, -tail * SS, deg)
+    side = width * SS / 2
+    pts = [polar(back, side, deg - 90), polar(tip, side * 0.3, deg - 90),
+           polar(tip, side * 0.3, deg + 90), polar(back, side, deg + 90)]
+    shadow = Image.new("L", big.size, 0)
+    ImageDraw.Draw(shadow).polygon([(p[0] + 6 * SS, p[1] + 8 * SS) for p in pts], fill=140)
+    shadow = shadow.filter(ImageFilter.GaussianBlur(6 * SS))
+    big = Image.composite(Image.new("RGB", big.size, (10, 10, 12)), big, shadow)
+    ImageDraw.Draw(big).polygon(pts, fill=color)
+    return big.resize(img.size, Image.LANCZOS)
+
+
+def drum_digits(img, box, text, white_last, px, rolling):
+    """Digits on the drums, the last one caught mid-roll (preview only)."""
+    x0, y0, x1, y1 = box
+    width = (x1 - x0) / len(text)
+    scale = 4
+    for i, ch in enumerate(text):
+        cell = (int(x0 + i * width) + 1, y0, int(x0 + (i + 1) * width), y1)
+        w, h = (cell[2] - cell[0]) * scale, (cell[3] - cell[1]) * scale
+        white = white_last and i == len(text) - 1
+        # numbers sit a little over a digit apart on the drum, so the window
+        # shows parts of the neighbours while the drum turns
+        pitch = int(h * 0.72)
+        wide = int(w / 0.74)  # Microgramma is extended: draw wide, then squeeze
+        strip = Image.new("L", (wide, pitch * 5), 0)
+        d = ImageDraw.Draw(strip)
+        f = ImageFont.truetype(MICRO, int(px * 1.08 * scale))
+        digit = int(ch)
+        for k in range(5):
+            d.text((wide / 2, pitch * k + pitch / 2), str((digit + k - 2) % 10), font=f, fill=255, anchor="mm")
+        turn = int(pitch * rolling) if i == len(text) - 1 else (i % 3 - 1) * scale
+        offset = 2 * pitch + pitch // 2 - h // 2 + turn
+        mask = strip.crop((0, offset, wide, offset + h)).resize((cell[2] - cell[0], cell[3] - cell[1]), Image.LANCZOS)
+        # the drum's curve darkens digits toward the window edges
+        fade = gray(np.array([[255 * max(0.45, math.sin(math.pi * (yy + 0.5) / mask.height) ** 0.8)]
+                              for yy in range(mask.height)], np.float32).repeat(mask.width, axis=1))
+        mask = ImageChops.multiply(mask, fade)
+        color = (20, 20, 22) if white else (234, 234, 228)
+        region = img.crop(cell)
+        img.paste(Image.composite(Image.new("RGB", region.size, color), region, mask), cell[:2])
+    return img
+
+
+def tachometer(t, folder, layout):
+    f = Face(800, t)
+    c, top = f.c, t["tach_max"] * 1000
+    a_red = angle(t["red_from"], top, TACH_SWEEP)
+    f.band(c, 399, 380, TACH_SWEEP[0], a_red, t["band"])
+    f.band(c, 399, 380, a_red, TACH_SWEEP[1], t["red"])
+    for rpm in range(0, top + 1, 250):
+        deg = angle(rpm, top, TACH_SWEEP)
+        color = t["ink"]
+        if rpm % 1000 == 0:
+            f.tick(c, 401, 356, deg, 5.5, color)
+        elif rpm % 500 == 0:
+            f.tick(c, 401, 368, deg, 4, color)
+        else:
+            f.tick(c, 401, 380, deg, 2.8, color)
+    numeral = 62 if t["tach_max"] < 10 else 54
+    for n in range(t["tach_max"] + 1):
+        deg = angle(n * 1000, top, TACH_SWEEP)
+        f.numeral(str(n), numeral * 0.66, deg, (400, 400), 356, 18, t["ink"], 0.74 if n < 10 else 0.62)
+    f.stamp(t["ink"], f.glyph("x1000r/min", 22 * 400 / 372, 0.95), (400, 236))
+    f.drum_window(ODO_BOX, 6, False)
+    f.drum_window(TRIP_BOX, 4, True)
+    for x in (296, 504):
+        f.screw((x, 410), 8)
+    f.hub((400, 400), 44)
+    out = f.save(folder, "tach_800.png")
+    layout["tach"] = dict(center=[400, 400], sweep_deg=list(TACH_SWEEP), range=[0, top],
+                          red_from=t["red_from"], needle_length=390, needle_tail=80,
+                          odometer_box=list(ODO_BOX), odometer_cells=6,
+                          trip_box=list(TRIP_BOX), trip_cells=4)
+    tach_preview(out, t, folder, top, TACH_SWEEP)
+
+
+def tach_preview(out, t, folder, top, sweep):
+    preview = drum_digits(out.copy(), ODO_BOX, "052724", False, 35, 0.5)
+    preview = drum_digits(preview, TRIP_BOX, "0127", True, 29, 0.5)
+    preview = needle(preview, (400, 400), 390, 80, angle(3000, top, sweep), 20, t["needle"])
+    preview.save(os.path.join(folder, "tach_800_preview.png"))
+
+
+def speedometer(t, folder, layout):
+    f = Face(480, t)
+    c, top = f.c, t["speedo_max"]
+    if t["band"]:
+        f.band(c, 239, 227, SPEEDO_SWEEP[0], SPEEDO_SWEEP[1], t["band"])
+    for mph in range(0, top + 1, 5):
+        deg = angle(mph, top, SPEEDO_SWEEP)
+        if mph % 20 == 0:
+            f.tick(c, 241, 210, deg, 4, t["ink"])
+        elif mph % 10 == 0:
+            f.tick(c, 241, 218, deg, 3, t["ink"])
+        else:
+            f.tick(c, 241, 227, deg, 2.2, t["ink"])
+    numeral = 34 if top <= 140 else 30
+    for mph in range(0, top + 1, 20):
+        f.numeral(str(mph), numeral * 0.66, angle(mph, top, SPEEDO_SWEEP), (240, 240), 210, 10, t["ink"],
+                  0.74 if mph < 100 else 0.64)
+    f.text((240, 162), "MPH", 20, t["ink"])
+    if t.get("badge"):
+        badge(f, t["badge"], (240, 392))
+    for x in (172, 308):
+        f.screw((x, 248), 6)
+    f.hub((240, 240), 26)
+    out = f.save(folder, "speedo_480.png")
+    layout["speedo"] = dict(center=[240, 240], sweep_deg=list(SPEEDO_SWEEP), range=[0, top],
+                            needle_length=234, needle_tail=50)
+    needle(out, (240, 240), 234, 50, angle(45, top, SPEEDO_SWEEP), 13, t["needle"]).save(
+        os.path.join(folder, "speedo_480_preview.png"))
+
+
+def fuel_temp(t, folder, layout):
+    f = Face(480, t)
+    fuel_c, temp_c = (62, 240), (418, 240)  # 120 px between the scales
+    fuel_sweep, temp_sweep = (34, 146), (-34, -146)
+    r_out, r_in = 124, 113
+    warn = t["red"]
+    for hub, sweep, low_red in ((fuel_c, fuel_sweep, True), (temp_c, temp_sweep, False)):
+        a0, a1 = sorted(sweep)
+        hub_ss = (f.s(hub[0]), f.s(hub[1]))
+        if t["band"]:
+            f.band(hub_ss, r_out, r_in, a0, a1, t["band"])
+        else:  # classic: a thin printed arc under the ticks
+            f.band(hub_ss, r_out, r_out - 3, a0, a1, t["ink"])
+        for i in range(5):
+            deg = sweep[0] + (sweep[1] - sweep[0]) * i / 4
+            red = (low_red and i == 4) or (not low_red and i == 0)
+            f.tick(hub_ss, r_out + 3, r_in - (14 if i % 2 == 0 else 3), deg, 4.5 if i % 2 == 0 else 3,
+                   warn if red else t["ink"])
+    for xy, letter in ((polar(fuel_c, 150, fuel_sweep[0]), "F"), (polar(fuel_c, 150, fuel_sweep[1]), "E"),
+                       (polar(temp_c, 150, temp_sweep[0]), "H"), (polar(temp_c, 150, temp_sweep[1]), "C")):
+        if t["style"] == "classic":
+            f.stamp(t["ink"], f.glyph(letter, 20, 0.8), xy)
+        else:
+            f.text(xy, letter, 28, t["ink"])
+
+    def pump(d):
+        x, y, s = f.s(112), f.s(268), SS * 1.1
+        d.rounded_rectangle([x, y, x + 18 * s, y + 30 * s], radius=3 * s, outline=255, width=int(3 * s))
+        d.rectangle([x + 4 * s, y + 5 * s, x + 14 * s, y + 12 * s], fill=255)
+        d.line([x + 18 * s, y + 8 * s, x + 25 * s, y + 13 * s, x + 25 * s, y + 26 * s], fill=255, width=int(3 * s))
+
+    def coolant(d):
+        x, y, s = f.s(366), f.s(262), SS * 1.1
+        d.line([x, y, x, y + 26 * s], fill=255, width=int(4 * s))
+        d.ellipse([x - 6 * s, y + 24 * s, x + 6 * s, y + 36 * s], fill=255)
+        for k in (8, 14):
+            d.line([x + 3 * s, y + k * s, x + 10 * s, y + k * s], fill=255, width=int(2 * s))
+        for yy in (y + 40 * s, y + 46 * s):
+            d.line([(x - 16 * s + i * s, yy + math.sin(i / 3) * 2 * s) for i in range(33)], fill=255,
+                   width=int(2 * s))
+    if t["style"] == "spoon":  # the Spoon cluster labels its gauges in words
+        f.text((128, 286), "FUEL", 17, t["ink"])
+        f.text((352, 286), "W/T", 17, t["ink"])
+    else:
+        f.ink(t["ink"], pump)
+        f.ink(t["ink"], coolant)
+    for hub, dx in ((fuel_c, 22), (temp_c, -22)):
+        f.screw((hub[0] + dx, hub[1] - 50), 5)
+        f.screw((hub[0] + dx, hub[1] + 50), 5)
+    f.hub(fuel_c, 17)
+    f.hub(temp_c, 17)
+    out = f.save(folder, "fueltemp_480.png")
+    layout["fuel"] = dict(center=list(fuel_c), sweep_deg=list(fuel_sweep), range=[0, 100],
+                          needle_length=128, needle_tail=24)
+    layout["temp"] = dict(center=list(temp_c), sweep_deg=list(temp_sweep), range=[0, 100],
+                          needle_length=128, needle_tail=24)
+    p = needle(out, fuel_c, 128, 24, fuel_sweep[0] + (fuel_sweep[1] - fuel_sweep[0]) * 0.25, 9, t["needle"])
+    p = needle(p, temp_c, 128, 24, temp_sweep[0] + (temp_sweep[1] - temp_sweep[0]) * 0.5, 9, t["needle"])
+    p.save(os.path.join(folder, "fueltemp_480_preview.png"))
+
+
+CLASSIC_SWEEP = (-130, 130)
+
+
+def classic_tach(t, folder, layout):
+    """The Classic theme's EK SiR tach, stretched to the trim's range."""
+    f = Face(800, t)
+    c, top = f.c, t["tach_max"] * 1000
+    k = 400 / 372  # Classic design units -> px
+    red_k = t["red_from"] / 1000
+    end_k = t["tach_max"] + 0.25  # the red band runs a little past the last numeral
+    deg = lambda rpm_k: CLASSIC_SWEEP[0] + (CLASSIC_SWEEP[1] - CLASSIC_SWEEP[0]) * rpm_k / t["tach_max"]
+    R = 350 * k
+    for i in range(t["tach_max"] * 4 + 1):
+        rpm_k = i / 4
+        if rpm_k >= red_k:
+            continue
+        if i % 4 == 0:
+            f.tick(c, R, R - 34 * k, deg(rpm_k), 9.5 * k, t["ink"])
+        else:
+            f.tick(c, R, R - 22 * k, deg(rpm_k), 5 * k, t["ink"])
+    # segmented red band with dark separators every 250 rpm, a white end cap
+    f.band(c, R, R - 22 * k, deg(red_k), deg(end_k), t["red"])
+    for i in range(int(red_k * 4) + 1, int(end_k * 4)):
+        f.tick(c, R + 2 * k, R - 24 * k, deg(i / 4), 2.6 * k, t["face"][1])
+    f.tick(c, R, R - 34 * k, deg(red_k), 9.5 * k, t["red"])
+    f.tick(c, R + k, R - 23 * k, deg(end_k) + 0.9, 5 * k, t["ink"])
+    # hatched red zone inside the band: the Classic wedge's size, from the redline
+    hatch = Image.new("L", f.img.size, 0)
+    hd = ImageDraw.Draw(hatch)
+    steps = 120
+    a0 = deg(red_k - 0.22)
+    a1 = a0 + (CLASSIC_SWEEP[1] - CLASSIC_SWEEP[0]) * 1.58 / 9  # Classic: 1.58k of a 9k sweep
+    outer = [polar(c, f.s(238 * k), a0 + (a1 - a0) * i / steps) for i in range(steps + 1)]
+    inner = [polar(c, f.s(178 * k), a1 - (a1 - a0) * i / steps) for i in range(steps + 1)]
+    hd.polygon(outer + inner, fill=255)
+    stripes = Image.new("L", f.img.size, 0)
+    sd = ImageDraw.Draw(stripes)
+    S, pitch, slope = f.S, f.s(22 * k), math.tan(math.radians(-17))
+    y = -S
+    while y < 2 * S:
+        sd.polygon([(0, y), (S, y + slope * S), (S, y + slope * S + pitch * 0.58), (0, y + pitch * 0.58)], fill=255)
+        y += pitch
+    f.ink(t["red"], lambda d: None, soften=0)
+    mask = ImageChops.multiply(hatch, stripes).filter(ImageFilter.GaussianBlur(SS * 0.35))
+    f.img = Image.composite(Image.new("RGB", f.img.size, t["red"]), f.img, mask)
+    # numerals: two-digit ones squeezed a little more so they keep the spacing
+    for n in range(t["tach_max"] + 1):
+        f.numeral(str(n), 38 * k, deg(n), (400, 400), R - 34 * k, 22 * k,
+                  t["red"] if n >= red_k else t["ink"], 0.74 if n < 10 else 0.6)
+    f.stamp(t["ink"], f.glyph("x1000r/min", 22 * k, 0.95), (400, 230))
+    f.drum_window(ODO_BOX, 6, False)
+    f.drum_window(TRIP_BOX, 4, True)
+    for x in (296, 504):
+        f.screw((x, 404), 7)
+    f.hub((400, 400), 46)
+    out = f.save(folder, "tach_800.png")
+    layout["tach"] = dict(center=[400, 400], sweep_deg=list(CLASSIC_SWEEP), range=[0, top],
+                          red_from=t["red_from"], needle_length=364, needle_tail=44,
+                          odometer_box=list(ODO_BOX), odometer_cells=6,
+                          trip_box=list(TRIP_BOX), trip_cells=4)
+    tach_preview(out, t, folder, top, CLASSIC_SWEEP)
+
+
+def logo_file(f, kind, xy, width):
+    """Pastes src/logos/<kind>.png (its own colours) centred on xy; False if absent."""
+    path = os.path.join(LOGOS, kind + ".png")
+    if not os.path.exists(path):
+        return False
+    logo = Image.open(path).convert("RGBA")
+    logo = logo.crop(logo.getbbox())
+    w = int(f.s(width))
+    logo = logo.resize((w, max(1, int(logo.height * w / logo.width))), Image.LANCZOS)
+    f.img.paste(logo, (int(f.s(xy[0]) - logo.width / 2), int(f.s(xy[1]) - logo.height / 2)), logo)
+    return True
+
+
+def badge(f, kind, xy):
+    """The trim's badge: its logo file, else the lettering recreated in print."""
+    if logo_file(f, kind, xy, {"si": 58, "type_r": 112, "spoon": 118}[kind]):
+        return
+    x, y = xy
+    if kind == "si":  # EM1 badge: bold italic S in silver, the i in red
+        s_mask = f.glyph("S", 30, 0.92, 0.22, BLACK)
+        i_mask = f.glyph("i", 30, 0.92, 0.22, BLACK)
+        w = (s_mask.width + i_mask.width) / SS + 2
+        f.stamp((214, 216, 222), s_mask, (x - w / 2 + s_mask.width / SS / 2, y))
+        f.stamp(CLASSIC_RED, i_mask, (x + w / 2 - i_mask.width / SS / 2, y))
+    elif kind == "type_r":  # TYPE in white, R in red, a red bar beneath
+        type_mask = f.glyph("TYPE", 20, 0.9, 0.18, BLACK)
+        r_mask = f.glyph("R", 24, 0.9, 0.18, BLACK)
+        w = (type_mask.width + r_mask.width) / SS + 6
+        f.stamp(CLASSIC_WHITE, type_mask, (x - w / 2 + type_mask.width / SS / 2, y))
+        f.stamp(CLASSIC_RED, r_mask, (x + w / 2 - r_mask.width / SS / 2, y - 1))
+        f.ink(CLASSIC_RED, lambda d: d.polygon([(f.s(x - w / 2 + 4), f.s(y + 15)), (f.s(x + w / 2 + 2), f.s(y + 15)),
+                                                (f.s(x + w / 2), f.s(y + 18)), (f.s(x - w / 2 + 2), f.s(y + 18))], fill=255))
+    elif kind == "spoon":  # SPOON wordmark, long underline, small SPORTS
+        word = f.glyph("SPOON", 20, 1.0, 0.0, BLACK)
+        ww = word.width / SS
+        f.stamp(CLASSIC_WHITE, word, (x, y - 4))
+        f.ink((250, 196, 0), lambda d: d.rectangle([f.s(x - ww / 2), f.s(y + 9), f.s(x + ww / 2 + 6), f.s(y + 11)], fill=255))
+        f.stamp(CLASSIC_WHITE, f.glyph("SPORTS", 6, 1.0, 0.0, BLACK), (x + ww / 2 - 12, y + 17))
+
+
+def classic_speedo(t, folder, layout):
+    """The Classic theme's speedo (mph only), to the trim's top speed."""
+    f = Face(480, t)
+    c, top = f.c, t["speedo_max"]
+    k = 240 / 372
+    R = 350 * k
+    deg = lambda mph: CLASSIC_SWEEP[0] + (CLASSIC_SWEEP[1] - CLASSIC_SWEEP[0]) * mph / top
+    for v in range(0, top + 1, 5):
+        if v % 20 == 0:
+            f.tick(c, R, R - 34 * k, deg(v), 9.5 * k, t["ink"])
+        elif v % 10 == 0:
+            f.tick(c, R, R - 22 * k, deg(v), 5 * k, t["ink"])
+        else:
+            f.tick(c, R, R - 14 * k, deg(v), 3.2 * k, t["ink"])
+    for v in range(0, top + 1, 20):
+        f.numeral(str(v), 34 * k, deg(v), (240, 240), R - 34 * k, 12 * k, t["ink"], 0.74 if v < 100 else 0.66)
+    f.stamp(t["ink"], f.glyph("mph", 26 * k, 0.95), (240, 240 + 120 * k))
+    badge(f, t["badge"], (240, 402))
+    f.hub((240, 240), 30)
+    out = f.save(folder, "speedo_480.png")
+    layout["speedo"] = dict(center=[240, 240], sweep_deg=list(CLASSIC_SWEEP), range=[0, top],
+                            needle_length=218, needle_tail=30)
+    needle(out, (240, 240), 218, 30, deg(45), 12, t["needle"]).save(
+        os.path.join(folder, "speedo_480_preview.png"))
+
+
+def arc_text(f, txt, radius, center_deg, px, color, spacing=1.0):
+    """Text along an arc above the hub, reading left to right."""
+    fnt = ImageFont.truetype(MICRO, int(px * SS * 0.8))
+    widths = [fnt.getlength(ch) / SS * 0.85 + spacing for ch in txt]
+    total = sum(widths)
+    deg_per_px = 180 / (math.pi * radius)
+    start = center_deg - total * deg_per_px / 2
+    for ch, w in zip(txt, widths):
+        mid = start + w / 2 * deg_per_px
+        if ch.strip():
+            size = int(f.s(px) * 2)
+            m = Image.new("L", (size, size), 0)
+            ImageDraw.Draw(m).text((size / 2, size / 2), ch, font=fnt, fill=255, anchor="mm")
+            m = m.rotate(-mid, resample=Image.BICUBIC)
+            f.stamp(color, m, polar((400, 400), radius, mid))
+        start += w * deg_per_px
+
+
+def spoon_tach(t, folder, layout):
+    """The Spoon Sports tach: white EK numerals, orange hatch and a red wedge."""
+    f = Face(800, t)
+    c, top = f.c, t["tach_max"] * 1000
+    deg = lambda rpm: angle(rpm, top, TACH_SWEEP)
+    for rpm in range(0, top + 1, 250):
+        if rpm % 1000 == 0:
+            f.tick(c, 398, 352, deg(rpm), 5.5, t["ink"])
+        elif rpm % 500 == 0:
+            f.tick(c, 398, 366, deg(rpm), 4, t["ink"])
+        else:
+            f.tick(c, 398, 378, deg(rpm), 2.6, t["ink"])
+    # From the Spoon cluster: a black and yellow hazard-striped block between
+    # 8 and 9, a gap, then a red band from 9,000 to 11,000, inside the numerals
+    def ring(r_out, r_in, rpm0, rpm1):
+        m = Image.new("L", f.img.size, 0)
+        steps, a0, a1 = 80, deg(rpm0), deg(rpm1)
+        ImageDraw.Draw(m).polygon(
+            [polar(c, f.s(r_out), a0 + (a1 - a0) * i / steps) for i in range(steps + 1)] +
+            [polar(c, f.s(r_in), a1 - (a1 - a0) * i / steps) for i in range(steps + 1)], fill=255)
+        return m
+    block = ring(262, 206, 8100, 8850)
+    f.img = Image.composite(Image.new("RGB", f.img.size, (14, 14, 16)), f.img,
+                            block.filter(ImageFilter.GaussianBlur(SS * 0.35)))
+    stripes = Image.new("L", f.img.size, 0)
+    sd = ImageDraw.Draw(stripes)
+    S, pitch = f.S, f.s(21)
+    y = -S
+    while y < 2 * S:  # stripes rising to the right, as on the face
+        sd.polygon([(0, y), (S, y - S), (S, y - S + pitch * 0.6), (0, y + pitch * 0.6)], fill=255)
+        y += pitch
+    mask = ImageChops.multiply(block, stripes).filter(ImageFilter.GaussianBlur(SS * 0.35))
+    f.img = Image.composite(Image.new("RGB", f.img.size, t["hatch"]), f.img, mask)
+    f.img = Image.composite(Image.new("RGB", f.img.size, t["red"]), f.img,
+                            ring(262, 196, 9000, 11000).filter(ImageFilter.GaussianBlur(SS * 0.35)))
+    for n in range(t["tach_max"] + 1):
+        f.numeral(str(n), 38, deg(n * 1000), (400, 400), 352, 18, t["ink"], 0.74 if n < 10 else 0.62)
+    arc_text(f, "x1000r/min SPOON SPORTS", 278, -6, 20, t["accent"], spacing=4.5)
+    f.drum_window(ODO_BOX, 6, False)
+    f.drum_window(TRIP_BOX, 4, True)
+    for x in (296, 504):
+        f.screw((x, 404), 8)
+    f.hub((400, 400), 44)
+    out = f.save(folder, "tach_800.png")
+    layout["tach"] = dict(center=[400, 400], sweep_deg=list(TACH_SWEEP), range=[0, top],
+                          red_from=t["red_from"], needle_length=390, needle_tail=80,
+                          odometer_box=list(ODO_BOX), odometer_cells=6,
+                          trip_box=list(TRIP_BOX), trip_cells=4)
+    tach_preview(out, t, folder, top, TACH_SWEEP)
+
+
+def build(key):
+    t = TRIMS[key]
+    folder = os.path.join(ROOT, key)
+    os.makedirs(folder, exist_ok=True)
+    layout = {"note": "angles in degrees clockwise from 12 o'clock", "trim": t["name"],
+              "needle_rgb": "%02X%02X%02X" % t["needle"]}
+    if t["style"] == "classic":
+        classic_tach(t, folder, layout)
+        classic_speedo(t, folder, layout)
+    elif t["style"] == "spoon":
+        spoon_tach(t, folder, layout)
+        speedometer(t, folder, layout)
+    else:
+        tachometer(t, folder, layout)
+        speedometer(t, folder, layout)
+    fuel_temp(t, folder, layout)
+    with open(os.path.join(folder, "layout.json"), "w") as handle:
+        json.dump(layout, handle, indent=2)
+    print("Civic EK", t["name"], "->", folder)
+
+
+if __name__ == "__main__":
+    random.seed(1)
+    for key in sys.argv[1:] or list(TRIMS):
+        build(key)

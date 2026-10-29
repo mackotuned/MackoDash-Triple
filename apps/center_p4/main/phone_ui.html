@@ -829,7 +829,7 @@ var MODE_ICONS = (function () {
 var THEMES = [
   ['Classic', 'EK SiR · needle gauges', { bg: '#070708', face: '#141417', acc: '#e4002b', ink: '#f4f4f2', track: '#26262b', warn: '#e4002b', needle: true }],
   ['Graphite', 'Modern · ice blue arcs', { bg: '#090a0c', face: '#15181c', acc: '#5ec8f2', ink: '#eef0f2', track: '#262a30', warn: '#ff564a', font: '300' }],
-  ['Civic EX', 'Stock 2000 EK · from SD', { bg: '#070708', face: '#38383c', acc: '#f2f2ee', ink: '#f2f2ee', track: '#6063ac', warn: '#e2563a', needle: true }]
+  ['Civic EK', 'Stock EK · EX, Si, Type R, Spoon · from SD', { bg: '#070708', face: '#38383c', acc: '#f2f2ee', ink: '#f2f2ee', track: '#6063ac', warn: '#e2563a', needle: true }]
 ];
 // Classic preview: analog tach with ticks, numerals, red redline and a needle.
 function needleSwatch(c) {
@@ -1520,8 +1520,18 @@ var CHANNEL_NAMES = ['RPM', 'Speed', 'Boost', 'Coolant', 'Intake', 'AFR', 'Oil p
                      'Ignition timing', 'Ethanol', 'Knock count'];
 /* cluster_display_view_t values the side screens show. */
 var SIDE_VIEWS = [1, 2, 6, 7, 8, 9];
-var VIEW_NAMES = { 0: 'Tach', 1: 'Speedometer', 2: 'Data', 6: 'Six gauges', 7: 'Peaks', 8: 'Timer', 9: 'Air pressures', civic: 'Civic EX gauges' };
-THEMES[2][2].pointer = THEMES[2][2].warn;
+var VIEW_NAMES = { 0: 'Tach', 1: 'Speedometer', 2: 'Data', 6: 'Six gauges', 7: 'Peaks', 8: 'Timer', 9: 'Air pressures', civic: 'Civic EK gauges' };
+/* Civic EK trims (screenLayout.civicTrim): colours for the screen previews. */
+var CIVIC_TRIMS = [
+  ['EX', { bg: '#070708', face: '#38383c', acc: '#f2f2ee', ink: '#f2f2ee', track: '#6063ac', warn: '#e2563a', pointer: '#eeeeea' }],
+  ['Si', { bg: '#070708', face: '#151517', acc: '#ececE7', ink: '#ececE7', track: '#2a2a2e', warn: '#e81e1e', pointer: '#ec5c28' }],
+  ['Type R', { bg: '#070708', face: '#151517', acc: '#ececE7', ink: '#ececE7', track: '#2a2a2e', warn: '#e81e1e', pointer: '#ffcc00' }],
+  ['Spoon', { bg: '#070708', face: '#34405a', acc: '#78e23c', ink: '#f0f0ec', track: '#2a3448', warn: '#de241e', pointer: '#78e23c' }]
+];
+function civicTrimLook() {
+  var trim = S.settings ? Number(getPath(S.settings, 'screenLayout.civicTrim')) : 0;
+  return (CIVIC_TRIMS[trim] || CIVIC_TRIMS[0])[1];
+}
 // A small picture of what a round screen shows (viewBox 200 x 200).
 function screenSvg(kind, c, side) {
   var ink = c.ink, font = '\'Roboto Condensed\',Arial,sans-serif', i, a, p, q;
@@ -1587,7 +1597,9 @@ function actionButton(label, action, done) {
   return b;
 }
 function buildTheme(p) {
-  p.appendChild(card(null, [themePick('appearance.theme')]));
+  var trimRow = segmented('screenLayout.civicTrim', 'Civic EK trim', CIVIC_TRIMS.map(function (t) { return t[0]; }),
+    'Faces, needle colour and tach range for each trim', true);
+  p.appendChild(card(null, [themePick('appearance.theme'), trimRow]));
   var picked = null, slots = {};
   var trio = h('div', { class: 'trio' }, ['left', 'center', 'right'].map(function (side) {
     var sl = { art: h('span', { class: 'scr-art' }), cap: h('span', { class: 'scr-cap' }) };
@@ -1609,7 +1621,7 @@ function buildTheme(p) {
     return { b: b, v: v };
   });
   var centerNote = h('div', { class: 'sub', text: 'The center always shows the tach. Climate and Air Ride changes pop up over it (Settings › Dash pop-ups).' });
-  var civicNote = h('div', { class: 'sub', text: 'Civic EX shows its own speedometer and fuel and temperature gauges on the side screens. The pages chosen here show with Classic and Graphite.' });
+  var civicNote = h('div', { class: 'sub', text: 'Civic EK shows its own speedometer and fuel and temperature gauges on the side screens. The pages chosen here show with Classic and Graphite.' });
   // Each page's own options, built once per side and shown for the picked one.
   var options = {}, optBox = h('div', { class: 'pick-opts' });
   ['left', 'right'].forEach(function (side) {
@@ -1632,7 +1644,8 @@ function buildTheme(p) {
   }
   function paint() {
     var theme = S.settings ? Number(getPath(S.settings, 'appearance.theme')) : 0;
-    var c = (THEMES[theme] || THEMES[0])[2], civic = theme === 2;
+    var civic = theme === 2, c = civic ? civicTrimLook() : (THEMES[theme] || THEMES[0])[2];
+    trimRow.style.display = civic ? '' : 'none';
     ['left', 'center', 'right'].forEach(function (side) {
       var kind = side === 'center' ? 0 : civic ? 'civic' : viewOf(side);
       slots[side].art.innerHTML = screenSvg(kind, c, side);

@@ -9,8 +9,8 @@
 extern "C" {
 #endif
 
-#define CLUSTER_SETTINGS_SCHEMA_VERSION 8U
-/* Oldest record that still loads: versions 6 and 7 are prefixes of the
+#define CLUSTER_SETTINGS_SCHEMA_VERSION 9U
+/* Oldest record that still loads: versions 6 to 8 are prefixes of the
  * current struct; their missing fields take defaults. */
 #define CLUSTER_SETTINGS_SCHEMA_PREVIOUS_VERSION 6U
 /* Pressure page layouts (cluster_pressure_style_t). */
@@ -46,7 +46,7 @@ typedef enum {
     CLUSTER_THEME_CLASSIC = 0,
     CLUSTER_THEME_GRAPHITE,
     /* Themes from here on load their art from the SD cards (sd_themes/). */
-    CLUSTER_THEME_CIVIC_EX,
+    CLUSTER_THEME_CIVIC_EK, /* one layout in four trims, see civic_trim */
     CLUSTER_THEME_COUNT,
 } cluster_theme_t;
 
@@ -112,7 +112,17 @@ typedef struct {
     uint8_t popup_seconds;
     bool popup_climate;
     bool popup_air;
+    /* Added in schema 9: the Civic EK trim (cluster_civic_trim_t). */
+    uint8_t civic_trim;
 } cluster_screen_layout_settings_t;
+
+typedef enum {
+    CLUSTER_CIVIC_TRIM_EX = 0,
+    CLUSTER_CIVIC_TRIM_SI,
+    CLUSTER_CIVIC_TRIM_TYPE_R,
+    CLUSTER_CIVIC_TRIM_SPOON,
+    CLUSTER_CIVIC_TRIM_COUNT,
+} cluster_civic_trim_t;
 
 #define CLUSTER_POPUP_SECONDS_MIN 2U
 #define CLUSTER_POPUP_SECONDS_MAX 10U
@@ -179,7 +189,8 @@ typedef struct {
 void cluster_settings_set_defaults(cluster_settings_t *settings);
 /* Defaults for the schema 5 display-layout fields only. */
 void cluster_settings_set_layout_defaults(cluster_settings_t *settings);
-/* Defaults for the schema 8 fields (side pages, pop-ups) only. */
+/* Defaults for the schema 8 and 9 fields (side pages, pop-ups, Civic
+ * trim) only. */
 void cluster_settings_set_screen_defaults(cluster_settings_t *settings);
 /* Side displays show speedometer, data, gauges, peaks, timer or pressure. */
 bool cluster_settings_side_view_valid(uint8_t view);

@@ -11,9 +11,12 @@
 #include "bsp/display.h"
 #include "bsp/esp-bsp.h"
 #include "center_ui.h"
+#include "civic_ek.h"
+#include "dash_fonts.h"
 #include "esp_check.h"
 #include "esp_log.h"
 #include "esp_lv_decoder.h"
+#include "esp_heap_caps.h"
 #include "esp_timer.h"
 #include "gauge_filter.h"
 #include "gauge_needle.h"
@@ -22,6 +25,7 @@
 #include "odometer.h"
 #include "settings_service.h"
 #include "simulation.h"
+#include "src/misc/cache/instance/lv_image_cache.h"
 #include "vehicle_data.h"
 
 extern const uint8_t tach_face_png_start[]
@@ -74,28 +78,36 @@ static lv_obj_t *gear_caption;
 static lv_obj_t *odo_caption;
 static lv_obj_t *odo_window;
 
-/* Civic EX: the stock EK tach from the SD card (hub printed on it), a white
- * needle with a tail through the hub, and drum odometer and trip counters.
- * The needle takes the shift-stage and redline colours (and flash) from the
- * settings, and the shift light follows its settings. Geometry is
- * ui-mockups/themes/civic_ex/layout.json (degrees clockwise from 12). */
-#define CIVIC_RPM_MAX 8000U
-#define CIVIC_SWEEP_START_DEG (-125.0f)
-#define CIVIC_SWEEP_DEG 250.0f
-#define CIVIC_NEEDLE_LENGTH 390.0f
-#define CIVIC_NEEDLE_TAIL 80.0f
-#define CIVIC_NEEDLE_RGB 0xEEEEEAU
+/* Civic EK: the trim's tach from the SD card (hub printed on it), a needle
+ * in the trim's colour with a tail through the hub, and rolling drum
+ * odometer and trip counters. The needle takes the shift-stage and redline
+ * colours (and flash) from the settings, and the shift light follows its
+ * settings. Geometry per trim is in civic_ek.h. */
 #define CIVIC_ODO_CELLS 6U
 #define CIVIC_TRIP_CELLS 4U
+
+/* One counter drum: a clipped cell over the printed window, holding the
+ * digit below, the digit and the digit above, one pitch apart, so the drum
+ * can roll between them like the stock counters. */
+typedef struct {
+    lv_obj_t *strip;
+    int32_t pitch;
+    int32_t rest_y; /* y that centres the middle digit */
+    int digit;      /* shown digit, -1 before the first update */
+    int32_t offset; /* pixels rolled toward the next digit */
+} civic_drum_t;
+
 static struct {
     lv_obj_t *layer;
     lv_obj_t *face;
     gauge_needle_t needle;
-    lv_obj_t *odo_digits[CIVIC_ODO_CELLS];
-    lv_obj_t *trip_digits[CIVIC_TRIP_CELLS];
+    civic_drum_t odo[CIVIC_ODO_CELLS];
+    civic_drum_t trip[CIVIC_TRIP_CELLS];
     lv_obj_t *shift_led;
     lv_obj_t *missing;
     lv_image_dsc_t image;
+    const civic_ek_trim_t *trim;
+    uint8_t trim_index;
     uint32_t needle_rgb;
     bool loaded;
     bool active;
@@ -177,22 +189,23 @@ static void set_led(lv_obj_t *led, bool active, uint32_t color,
 
 static void civic_set_rpm(uint16_t rpm, bool flash_on)
 {
+    const civic_ek_trim_t *trim = civic.trim;
     if (!tach.valid || rpm != tach.rpm) {
-        const float clamped = rpm < CIVIC_RPM_MAX ? rpm : CIVIC_RPM_MAX;
-        gauge_needle_set(&civic.needle, 400.0f, 400.0f, CIVIC_NEEDLE_LENGTH,
-                         CIVIC_NEEDLE_TAIL,
-                         CIVIC_SWEEP_START_DEG +
-                             CIVIC_SWEEP_DEG * clamped / CIVIC_RPM_MAX);
+        const float clamped = rpm < trim->rpm_max ? rpm : trim->rpm_max;
+        gauge_needle_set(&civic.needle, 400.0f, 400.0f, trim->tach_length,
+                         trim->tach_tail,
+                         trim->tach_start_deg +
+                             trim->tach_sweep_deg * clamped / trim->rpm_max);
     }
-    /* White like the stock needle until a shift stage or the redline. */
-    uint32_t rgb = CIVIC_NEEDLE_RGB;
+    /* The trim's needle colour until a shift stage or the redline. */
+    uint32_t rgb = trim->needle_rgb;
     for (size_t stage = 0; stage < CLUSTER_SHIFT_STAGE_COUNT; ++stage) {
         if (rpm >= settings.engine.shift_stage_rpm[stage]) {
             rgb = settings.engine.shift_stage_rgb[stage];
         }
     }
     if (rpm >= settings.engine.redline_rpm) rgb = settings.appearance.critical_rgb;
-    if (!flash_on) rgb = CIVIC_NEEDLE_RGB;
+    if (!flash_on) rgb = trim->needle_rgb;
     if (!tach.valid || rgb != civic.needle_rgb) {
         lv_obj_set_style_line_color(civic.needle.line, lv_color_hex(rgb),
                                     LV_PART_MAIN);
@@ -268,7 +281,20 @@ static void apply_settings_locked(void)
     const bool graphite = graphite_theme();
     const size_t theme = graphite ? CLUSTER_THEME_GRAPHITE
                                   : CLUSTER_THEME_CLASSIC;
-    civic.active = settings.appearance.theme == CLUSTER_THEME_CIVIC_EX;
+    civic.active = settings.appearance.theme == CLUSTER_THEME_CIVIC_EK;
+    const uint8_t trim = settings.screen_layout.civic_trim;
+    if (trim != civic.trim_index) {
+        /* A new trim: drop the old face and load the trim's. */
+        civic.trim_index = trim;
+        civic.trim = civic_ek_trim(trim);
+        if (civic.loaded) {
+            lv_image_set_src(civic.face, NULL);
+            lv_image_cache_drop(&civic.image);
+            heap_caps_free((void *)civic.image.data);
+            civic.loaded = false;
+        }
+        tach.valid = false;
+    }
     civic_try_load();
     lv_obj_set_hidden(civic.layer, !civic.active);
     lv_obj_t *const builtin_parts[] = {
@@ -497,40 +523,78 @@ static lv_obj_t *led_create(lv_obj_t *screen, int32_t x_offset)
     return led;
 }
 
-/* Drum digits: one label per cell, centred in it. */
-static void counter_create(lv_obj_t **digits, size_t cells, int32_t x0,
-                           int32_t y0, int32_t x1, int32_t y1, bool inverted_last)
+/* Drums across a printed counter window, as many as it has cells. */
+static void drums_create(civic_drum_t *drums, size_t cells, int32_t x0,
+                         int32_t y0, int32_t x1, int32_t y1, bool white_last)
 {
-    const int32_t gap = 6;
-    const int32_t width = (x1 - x0 - gap * ((int32_t)cells - 1)) / (int32_t)cells;
+    const lv_font_t *font = &dash_micro_28;
+    const int32_t line = lv_font_get_line_height(font);
+    const int32_t width = (x1 - x0) / (int32_t)cells;
+    const int32_t height = y1 - y0;
     for (size_t index = 0; index < cells; ++index) {
-        const bool dark = inverted_last && index + 1U == cells;
-        lv_obj_t *digit = center_ui_label_create(civic.layer, "0",
-                                                 &lv_font_montserrat_48,
-                                                 dark ? 0x141416 : 0xECECE8);
-        lv_obj_set_size(digit, width, y1 - y0);
-        lv_obj_set_pos(digit, x0 + (int32_t)index * (width + gap), y0 - 2);
-        digits[index] = digit;
+        civic_drum_t *drum = &drums[index];
+        lv_obj_t *cell = lv_obj_create(civic.layer);
+        lv_obj_remove_style_all(cell);
+        lv_obj_set_pos(cell, x0 + (int32_t)index * width, y0);
+        lv_obj_set_size(cell, width, height);
+        lv_obj_set_clickable(cell, false);
+        lv_obj_set_scrollable(cell, false);
+        const bool white = white_last && index + 1U == cells;
+        drum->strip = center_ui_label_create(cell, "0\n0\n0", font,
+                                             white ? 0x141416U : 0xECECE8U);
+        drum->pitch = height * 72 / 100; /* numbers a little over a digit apart */
+        lv_obj_set_style_text_line_space(drum->strip, drum->pitch - line,
+                                         LV_PART_MAIN);
+        lv_obj_set_width(drum->strip, width);
+        lv_obj_set_style_text_align(drum->strip, LV_TEXT_ALIGN_CENTER,
+                                    LV_PART_MAIN);
+        drum->rest_y = (height - line) / 2 - drum->pitch;
+        lv_obj_set_pos(drum->strip, 0, drum->rest_y);
+        drum->digit = -1;
+        drum->offset = 0;
     }
 }
 
-static void counter_set(lv_obj_t **digits, size_t cells, uint64_t value)
+/* Shows digit, rolled fraction (0-1) of the way to the next one. */
+static void drum_set(civic_drum_t *drum, int digit, float fraction)
+{
+    if (digit != drum->digit) {
+        const char text[] = {(char)('0' + (digit + 9) % 10), '\n',
+                             (char)('0' + digit), '\n',
+                             (char)('0' + (digit + 1) % 10), '\0'};
+        center_ui_label_set_text(drum->strip, text);
+        drum->digit = digit;
+    }
+    const int32_t offset = (int32_t)(fraction * (float)drum->pitch);
+    if (offset != drum->offset) {
+        lv_obj_set_y(drum->strip, drum->rest_y - offset);
+        drum->offset = offset;
+    }
+}
+
+/* Whole value on the drums; the last drum rolls with the fraction, and each
+ * drum before it rolls along while every drum after it shows 9. */
+static void drums_set(civic_drum_t *drums, size_t cells, uint64_t whole,
+                      float fraction)
 {
     for (size_t index = cells; index-- > 0;) {
-        const char text[2] = {(char)('0' + value % 10ULL), '\0'};
-        center_ui_label_set_text(digits[index], text);
-        value /= 10ULL;
+        const int digit = (int)(whole % 10ULL);
+        drum_set(&drums[index], digit, fraction);
+        if (digit != 9) fraction = 0.0f;
+        whole /= 10ULL;
     }
 }
 
-/* Odometer in whole miles (or km), trip A in tenths, per the units setting. */
+/* Odometer in miles (or km), trip A in tenths, per the units setting. */
 static void civic_counters_update(void)
 {
     const uint64_t unit_m = settings.units.distance_km ? 1000ULL : 1609ULL;
-    counter_set(civic.odo_digits, CIVIC_ODO_CELLS,
-                odometer_get_meters() / unit_m);
-    counter_set(civic.trip_digits, CIVIC_TRIP_CELLS,
-                odometer_get_trip_a_meters() * 10ULL / unit_m);
+    const uint64_t odo_m = odometer_get_meters();
+    drums_set(civic.odo, CIVIC_ODO_CELLS, odo_m / unit_m,
+              (float)(odo_m % unit_m) / (float)unit_m);
+    const uint64_t trip_tenths_m = odometer_get_trip_a_meters() * 10ULL;
+    drums_set(civic.trip, CIVIC_TRIP_CELLS, trip_tenths_m / unit_m,
+              (float)(trip_tenths_m % unit_m) / (float)unit_m);
 }
 
 static void civic_create(lv_obj_t *screen)
@@ -547,20 +611,24 @@ static void civic_create(lv_obj_t *screen)
     lv_obj_set_pos(civic.face, 0, 0);
     lv_obj_set_clickable(civic.face, false);
     civic.missing = center_ui_label_create(
-        civic.layer, "CIVIC EX THEME NOT ON SD CARD\nrun tools/theme_push.py",
+        civic.layer, "CIVIC EK THEME NOT ON SD CARD\nrun tools/theme_push.py",
         &lv_font_montserrat_24, 0xF2F2EE);
     lv_obj_align(civic.missing, LV_ALIGN_CENTER, 0, -160);
 
-    counter_create(civic.odo_digits, CIVIC_ODO_CELLS, 262, 244, 538, 300, false);
-    counter_create(civic.trip_digits, CIVIC_TRIP_CELLS, 322, 512, 478, 560, true);
+    drums_create(civic.odo, CIVIC_ODO_CELLS, CIVIC_EK_ODO_X0, CIVIC_EK_ODO_Y0,
+                 CIVIC_EK_ODO_X1, CIVIC_EK_ODO_Y1, false);
+    drums_create(civic.trip, CIVIC_TRIP_CELLS, CIVIC_EK_TRIP_X0, CIVIC_EK_TRIP_Y0,
+                 CIVIC_EK_TRIP_X1, CIVIC_EK_TRIP_Y1, true);
+    civic.trim_index = 0U;
+    civic.trim = civic_ek_trim(0U);
 
     civic.shift_led = led_create(civic.layer, 0);
     lv_obj_align(civic.shift_led, LV_ALIGN_CENTER, 0, 236);
     lv_obj_set_hidden(civic.shift_led, true);
 
     /* Drawn last so it passes over the printed hub and the counters. */
-    gauge_needle_init(&civic.needle, civic.layer, 14, CIVIC_NEEDLE_RGB);
-    civic.needle_rgb = CIVIC_NEEDLE_RGB;
+    gauge_needle_init(&civic.needle, civic.layer, 14, civic.trim->needle_rgb);
+    civic.needle_rgb = civic.trim->needle_rgb;
     lv_obj_set_hidden(civic.layer, true);
 }
 
@@ -573,7 +641,7 @@ static void civic_try_load(void)
     const uint32_t now = uptime_ms();
     if (last_try_ms != 0U && now - last_try_ms < 2000U) return;
     last_try_ms = now;
-    civic.loaded = theme_service_load_rgb565("civic_ex", "tach_800.rgb565",
+    civic.loaded = theme_service_load_rgb565(civic.trim->folder, "tach_800.rgb565",
                                              800, 800, &civic.image) == ESP_OK;
     if (civic.loaded) lv_image_set_src(civic.face, &civic.image);
     lv_obj_set_hidden(civic.missing, civic.loaded);

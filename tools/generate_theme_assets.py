@@ -30,11 +30,14 @@ SD_THEMES = ROOT / "sd_themes"
 
 # Themes that live on the SD cards: source art -> the file each board loads.
 # Files are raw little-endian RGB565 (dithered), pushed with tools/theme_push.py.
-SD_THEME_FILES = {
-    "civic_ex": [("tach_800.png", "tach_800.rgb565", (800, 800)),
-                 ("speedo_480.png", "speedo_480.rgb565", (480, 480)),
-                 ("fueltemp_480.png", "fueltemp_480.rgb565", (480, 480))],
-}
+# Civic EK has one SD folder per trim (sd_themes/civic_ek_<trim>), its art in
+# ui-mockups/themes/civic_ek/<trim>/.
+CIVIC_EK_FILES = [("tach_800.png", "tach_800.rgb565", (800, 800)),
+                  ("speedo_480.png", "speedo_480.rgb565", (480, 480)),
+                  ("fueltemp_480.png", "fueltemp_480.rgb565", (480, 480))]
+CIVIC_EK_TRIMS = ("ex", "si", "type_r", "spoon")
+SD_THEME_FILES = {f"civic_ek_{trim}": CIVIC_EK_FILES for trim in CIVIC_EK_TRIMS}
+SD_THEME_SOURCES = {f"civic_ek_{trim}": THEMES / "civic_ek" / trim for trim in CIVIC_EK_TRIMS}
 
 BAYER8 = (
     (0, 32, 8, 40, 2, 34, 10, 42), (48, 16, 56, 24, 50, 18, 58, 26),
@@ -98,7 +101,7 @@ def copy_png(source: Path, destination: Path) -> None:
 
 
 def export_sd_theme(theme: str) -> None:
-    source = THEMES / theme
+    source = SD_THEME_SOURCES.get(theme, THEMES / theme)
     target = SD_THEMES / theme
     target.mkdir(parents=True, exist_ok=True)
     for art, name, size in SD_THEME_FILES[theme]:
@@ -107,6 +110,10 @@ def export_sd_theme(theme: str) -> None:
 
 
 def export_theme(theme: str) -> None:
+    if theme == "civic_ek":  # every trim
+        for trim in CIVIC_EK_TRIMS:
+            export_sd_theme(f"civic_ek_{trim}")
+        return
     if theme in SD_THEME_FILES:
         export_sd_theme(theme)
         return

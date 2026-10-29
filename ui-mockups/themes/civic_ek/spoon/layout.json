@@ -1,0 +1,84 @@
+{
+  "note": "angles in degrees clockwise from 12 o'clock",
+  "trim": "Spoon",
+  "needle_rgb": "78E23C",
+  "tach": {
+    "center": [
+      400,
+      400
+    ],
+    "sweep_deg": [
+      -125,
+      125
+    ],
+    "range": [
+      0,
+      11000
+    ],
+    "red_from": 9000,
+    "needle_length": 390,
+    "needle_tail": 80,
+    "odometer_box": [
+      304,
+      282,
+      496,
+      328
+    ],
+    "odometer_cells": 6,
+    "trip_box": [
+      340,
+      488,
+      460,
+      526
+    ],
+    "trip_cells": 4
+  },
+  "speedo": {
+    "center": [
+      240,
+      240
+    ],
+    "sweep_deg": [
+      -128,
+      128
+    ],
+    "range": [
+      0,
+      160
+    ],
+    "needle_length": 234,
+    "needle_tail": 50
+  },
+  "fuel": {
+    "center": [
+      62,
+      240
+    ],
+    "sweep_deg": [
+      34,
+      146
+    ],
+    "range": [
+      0,
+      100
+    ],
+    "needle_length": 128,
+    "needle_tail": 24
+  },
+  "temp": {
+    "center": [
+      418,
+      240
+    ],
+    "sweep_deg": [
+      -34,
+      -146
+    ],
+    "range": [
+      0,
+      100
+    ],
+    "needle_length": 128,
+    "needle_tail": 24
+  }
+}

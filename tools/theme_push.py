@@ -2,8 +2,8 @@
 
 Join the MackoDash Wi-Fi network, then:
 
-    python tools/generate_theme_assets.py civic_ex   # (re)build the files
-    python tools/theme_push.py civic_ex
+    python tools/generate_theme_assets.py civic_ek   # (re)build every trim
+    python tools/theme_push.py civic_ek              # push every trim
 
 The side displays fetch the files they need from the P4 the first time the
 theme is selected and keep a copy on their own cards.
@@ -40,12 +40,25 @@ def push(host: str, theme: str) -> int:
     return 0
 
 
+def push_all(host: str, theme: str) -> int:
+    """civic_ek pushes every civic_ek_<trim> folder."""
+    folders = sorted(p.name for p in (ROOT / "sd_themes").glob(f"{theme}_*") if p.is_dir())
+    if not folders:
+        return push(host, theme)
+    for folder in folders:
+        if push(host, folder):
+            return 1
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("theme", help="folder under sd_themes/, e.g. civic_ex")
+    parser.add_argument("theme", help="folder under sd_themes/, e.g. civic_ek_si, or civic_ek for every trim")
     parser.add_argument("--host", default="192.168.4.1", help="P4 address")
     args = parser.parse_args()
-    return push(args.host, args.theme)
+    if (ROOT / "sd_themes" / args.theme).is_dir():
+        return push(args.host, args.theme)
+    return push_all(args.host, args.theme)
 
 
 if __name__ == "__main__":

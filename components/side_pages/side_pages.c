@@ -4,7 +4,9 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "civic_ek.h"
 #include "esp_check.h"
+#include "esp_heap_caps.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -109,13 +111,17 @@ static atomic_bool panel_lit = ATOMIC_VAR_INIT(false);
 static atomic_bool boot_done = ATOMIC_VAR_INIT(false);
 static atomic_uint_fast8_t wanted_brightness = ATOMIC_VAR_INIT(95U);
 
-/* Civic EX replaces every page with its gauge; the face comes from the SD
- * card (or the P4) through config->load_theme_file on a worker task. */
+/* Civic EK replaces every page with its gauge; the trim's face comes from
+ * the SD card (or the P4) through config->load_theme_file on a worker task,
+ * which loads again whenever the trim changes. */
 #define CIVIC_FACE_BYTES (480U * 480U * 2U)
 #define CIVIC_RETRY_MS 3000U
+#define CIVIC_TRIM_NONE 0xFFU
 static lv_obj_t *civic_screen;
 static bool civic_active;
+static uint8_t civic_trim = CIVIC_TRIM_NONE;
 static atomic_bool civic_wanted = ATOMIC_VAR_INIT(false);
+static atomic_uint_fast8_t civic_trim_wanted = ATOMIC_VAR_INIT(0U);
 static TaskHandle_t civic_loader;
 
 static void boot_cover_create(void);
@@ -429,45 +435,52 @@ void side_pages_set_center_online(bool online)
     side_display_unlock();
 }
 
+/* Waits for a trim change, then loads that trim's face (retrying until the
+ * card or the P4 has it). Lives for the life of the app once started. */
 static void civic_loader_task(void *argument)
 {
     (void)argument;
-    while (atomic_load_explicit(&civic_wanted, memory_order_acquire)) {
-        uint8_t *face = config->load_theme_file
-            ? config->load_theme_file("civic_ex", civic_page_face_name(),
-                                      CIVIC_FACE_BYTES)
-            : NULL;
-        if (face) {
-            if (side_display_lock(UPDATE_LOCK_TIMEOUT_MS) == ESP_OK) {
-                civic_page_set_face(face); /* kept for the life of the app */
-                side_display_unlock();
-            }
-            break;
+    uint8_t loaded = CIVIC_TRIM_NONE;
+    for (;;) {
+        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(CIVIC_RETRY_MS));
+        const uint8_t wanted = (uint8_t)atomic_load_explicit(
+            &civic_trim_wanted, memory_order_acquire);
+        if (!atomic_load_explicit(&civic_wanted, memory_order_acquire) ||
+            wanted == loaded || !config->load_theme_file) {
+            continue;
         }
-        vTaskDelay(pdMS_TO_TICKS(CIVIC_RETRY_MS));
+        uint8_t *face = config->load_theme_file(civic_ek_trim(wanted)->folder,
+                                                civic_page_face_name(),
+                                                CIVIC_FACE_BYTES);
+        if (!face) continue; /* retried on the next timeout */
+        if (side_display_lock(UPDATE_LOCK_TIMEOUT_MS) != ESP_OK) {
+            heap_caps_free(face);
+            continue;
+        }
+        civic_page_set_face(face);
+        side_display_unlock();
+        loaded = wanted;
     }
-    civic_loader = NULL;
-    vTaskDelete(NULL);
 }
 
-/* Shows the Civic EX gauge instead of the pages (or puts the pages back),
- * loading its face the first time. */
-static void set_civic_locked(bool active)
+/* Shows the Civic EK gauge instead of the pages (or puts the pages back),
+ * in the given trim; the loader task brings the trim's face. */
+static void set_civic_locked(bool active, uint8_t trim)
 {
-    static bool face_requested;
     atomic_store_explicit(&civic_wanted, active, memory_order_release);
+    atomic_store_explicit(&civic_trim_wanted, trim, memory_order_release);
+    if (trim != civic_trim) {
+        civic_trim = trim;
+        civic_page_set_trim(trim);
+    }
+    if (active && !civic_loader) {
+        xTaskCreate(civic_loader_task, "civic_face", 4096, NULL, 3,
+                    &civic_loader);
+    }
+    if (civic_loader) xTaskNotifyGive(civic_loader);
     if (active == civic_active) return;
     civic_active = active;
-    if (active) {
-        lv_screen_load(civic_screen);
-        if (!face_requested &&
-            xTaskCreate(civic_loader_task, "civic_face", 4096, NULL, 3,
-                        &civic_loader) == pdPASS) {
-            face_requested = true;
-        }
-    } else {
-        lv_screen_load(screens[page]);
-    }
+    lv_screen_load(active ? civic_screen : screens[page]);
 }
 
 void side_pages_apply_settings(const cluster_left_settings_t *settings)
@@ -502,7 +515,8 @@ void side_pages_apply_settings(const cluster_left_settings_t *settings)
             lv_obj_set_hidden(face_backdrops[index], graphite);
         }
     }
-    set_civic_locked(settings->theme == CLUSTER_THEME_CIVIC_EX);
+    set_civic_locked(settings->theme == CLUSTER_THEME_CIVIC_EK,
+                     settings->civic_trim);
     pressure_page_apply_settings(settings);
     side_speedometer_set_graphite(graphite);
     side_speedometer_set_accent(settings->tach_rgb);

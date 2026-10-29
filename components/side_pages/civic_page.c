@@ -1,6 +1,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "civic_ek.h"
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
 #include "gauge_filter.h"
@@ -10,16 +11,14 @@
 #include "side_pages_internal.h"
 #include "vehicle_data.h"
 
-/* Civic EX (SD theme): the left display is the stock EK speedometer, the
+/* Civic EK (SD theme): the left display is the trim's speedometer, the
  * right the fuel and temperature pod. Hubs are printed on the faces; the
  * needles are drawn over them with a short tail through the hub. Geometry
- * is ui-mockups/themes/civic_ex/layout.json (degrees clockwise from 12). */
+ * per trim is in civic_ek.h (degrees clockwise from 12). */
 
 #define FRAME_MS 16U
 #define NEEDLE_FILTER_MS 90.0f
-#define NEEDLE_RGB 0xEEEEEAU
 #define FACE_BYTES (480U * 480U * 2U)
-#define SPEEDO_MAX_TENTHS_MPH 1200.0f
 
 typedef struct {
     gauge_needle_t needle;
@@ -44,6 +43,8 @@ static lv_image_dsc_t face_image;
 static const uint8_t *face_original; /* as loaded; the shown copy is boosted */
 static uint8_t *face_shown;
 
+static const civic_ek_trim_t *trim;
+
 static void gauge_create(civic_gauge_t *gauge, float x, float y, float length,
                          float tail, float start_deg, float sweep_deg,
                          float maximum, int32_t width)
@@ -54,7 +55,16 @@ static void gauge_create(civic_gauge_t *gauge, float x, float y, float length,
         .start_deg = start_deg, .sweep_deg = sweep_deg, .maximum = maximum,
         .shown = INT32_MIN,
     };
-    gauge_needle_init(&gauge->needle, page_screen, width, NEEDLE_RGB);
+    gauge_needle_init(&gauge->needle, page_screen, width, trim->needle_rgb);
+}
+
+/* Takes the trim's needle colour and redraws the needle on the next frame. */
+static void gauge_restyle(civic_gauge_t *gauge)
+{
+    if (!gauge->created) return;
+    lv_obj_set_style_line_color(gauge->needle.line,
+                                lv_color_hex(trim->needle_rgb), LV_PART_MAIN);
+    gauge->shown = INT32_MIN;
 }
 
 static void gauge_frame(civic_gauge_t *gauge, uint32_t now_ms)
@@ -107,19 +117,36 @@ lv_obj_t *civic_page_create(cluster_display_target_t display)
                                             &lv_font_montserrat_14, 0xF2F2EE);
     lv_obj_align(loading_label, LV_ALIGN_CENTER, 0, -90);
 
+    trim = civic_ek_trim(0U);
     if (speedo_display) {
-        /* 0-120 MPH from 128 degrees left of 12 to 128 right. */
-        gauge_create(&speedo, 240, 240, 234, 50, -128, 256,
-                     SPEEDO_MAX_TENTHS_MPH, 9);
+        gauge_create(&speedo, 240, 240, trim->speedo_length, trim->speedo_tail,
+                     trim->speedo_start_deg, trim->speedo_sweep_deg,
+                     trim->speedo_max_mph * 10.0f, 9);
     } else {
-        /* Fuel: F at 34, E at 146 degrees, right of its hub (drawn as the
-         * empty fraction). Temp: C at -146, H at -34, left of its hub. */
-        gauge_create(&fuel, 84, 240, 136, 26, 34, 112, 100, 7);
-        gauge_create(&temp, 396, 240, 136, 26, -146, 112, 100, 7);
+        /* Fuel is drawn as the empty fraction (F at the top of its scale). */
+        gauge_create(&fuel, CIVIC_EK_FUEL_X, CIVIC_EK_POD_Y, CIVIC_EK_POD_LENGTH,
+                     CIVIC_EK_POD_TAIL, 34, 112, 100, 7);
+        gauge_create(&temp, CIVIC_EK_TEMP_X, CIVIC_EK_POD_Y, CIVIC_EK_POD_LENGTH,
+                     CIVIC_EK_POD_TAIL, -146, 112, 100, 7);
         fuel.target = 100.0f; /* empty until data arrives */
     }
     lv_timer_create(civic_frame, FRAME_MS, NULL);
     return page_screen;
+}
+
+void civic_page_set_trim(uint8_t index)
+{
+    trim = civic_ek_trim(index);
+    if (speedo.created) {
+        speedo.length = trim->speedo_length;
+        speedo.tail = trim->speedo_tail;
+        speedo.start_deg = trim->speedo_start_deg;
+        speedo.sweep_deg = trim->speedo_sweep_deg;
+        speedo.maximum = trim->speedo_max_mph * 10.0f;
+    }
+    gauge_restyle(&speedo);
+    gauge_restyle(&fuel);
+    gauge_restyle(&temp);
 }
 
 const char *civic_page_face_name(void)
@@ -143,6 +170,7 @@ void civic_page_refresh_boost(void)
 
 void civic_page_set_face(const uint8_t *pixels)
 {
+    const uint8_t *previous = face_original;
     face_original = pixels;
     civic_page_refresh_boost();
     face_image = (lv_image_dsc_t){
@@ -158,6 +186,7 @@ void civic_page_set_face(const uint8_t *pixels)
     };
     lv_image_set_src(face, &face_image);
     lv_obj_set_hidden(loading_label, true);
+    if (previous) heap_caps_free((void *)previous); /* the last trim's face */
 }
 
 void civic_page_update(const cluster_vehicle_fast_t *vehicle)
@@ -166,7 +195,7 @@ void civic_page_update(const cluster_vehicle_fast_t *vehicle)
     if (speedo_display) {
         float mph = 0.0f;
         if (vehicle_data_channel_valid(valid, VEHICLE_DATA_SPEED)) {
-            mph = (float)vehicle->speed_tenths_kph * 0.621371f;
+            mph = (float)vehicle->speed_tenths_kph * 0.621371f; /* tenths */
         }
         speedo.target = mph;
         return;

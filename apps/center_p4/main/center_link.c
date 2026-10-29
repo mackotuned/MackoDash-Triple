@@ -565,6 +565,7 @@ static esp_err_t send_display_settings(void)
     }
     display_settings.pressure_style = layout->pressure_style;
     display_settings.side_boost = layout->side_boost;
+    display_settings.civic_trim = layout->civic_trim;
     uint8_t payload[CLUSTER_LEFT_SETTINGS_PAYLOAD_SIZE];
     ESP_ERROR_CHECK(cluster_left_settings_encode(&display_settings, payload,
                                                  sizeof(payload)));

@@ -150,6 +150,9 @@ static bool record_load(const uint8_t *blob, size_t size,
     if (header.schema_version < 8U) {
         /* The schema 8 fields start in the older records' struct padding. */
         cluster_settings_set_screen_defaults(settings);
+    } else if (header.schema_version < 9U) {
+        /* civic_trim (schema 9) sits in schema 8's struct padding. */
+        settings->screen_layout.civic_trim = CLUSTER_CIVIC_TRIM_EX;
     }
     *version = header.schema_version;
     return true;
@@ -316,6 +319,8 @@ static cJSON *settings_to_json(const cluster_settings_t *settings)
                           settings->screen_layout.popup_climate);
     cJSON_AddBoolToObject(screen_layout, "popupAir",
                           settings->screen_layout.popup_air);
+    cJSON_AddNumberToObject(screen_layout, "civicTrim",
+                            settings->screen_layout.civic_trim);
     cJSON *simulation = cJSON_AddObjectToObject(root, "simulation");
     cJSON_AddBoolToObject(simulation, "enabled",
                           settings_service_simulation_enabled());
@@ -479,6 +484,11 @@ static bool apply_patch(cluster_settings_t *settings, const char *key,
     }
     SET_BOOL(settings->screen_layout.popup_climate, "screenLayout.popupClimate");
     SET_BOOL(settings->screen_layout.popup_air, "screenLayout.popupAir");
+    if (strcmp(key, "screenLayout.civicTrim") == 0 && json_u32(value, &number) &&
+        number < CLUSTER_CIVIC_TRIM_COUNT) {
+        settings->screen_layout.civic_trim = (uint8_t)number;
+        return true;
+    }
     return false;
 }
 
