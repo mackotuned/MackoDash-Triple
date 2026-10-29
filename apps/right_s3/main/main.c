@@ -234,6 +234,7 @@ void app_main(void)
     /* Theme files; the display works without a card (themes then come
      * from the P4 each boot). */
     side_display_sd_mount();
+    side_link_start_diagnostics("right");
     vTaskDelay(pdMS_TO_TICKS(10));
     ESP_ERROR_CHECK(air_ride_gateway_start(NULL, NULL));
     const cluster_wireless_config_t wireless_config = {

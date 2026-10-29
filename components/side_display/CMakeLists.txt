@@ -14,9 +14,10 @@ idf_component_register(
         lvgl
         vehicle_data
         esp_rom
+        esp_timer
         esp_driver_sdmmc
         fatfs
         sdmmc
     EMBED_FILES "assets/speedo_480_rgb565.z"
         "assets/graphite_speedo_480_rgb565.z"
-)
+)

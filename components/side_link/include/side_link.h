@@ -31,6 +31,10 @@ void side_link_set_compressor(bool on);
  * it yet. The caller frees the buffer with heap_caps_free(). */
 uint8_t *side_link_theme_file(const char *theme, const char *name, size_t size);
 
+/* Every 5 s, logs memory and drawing load and posts it to the P4
+ * (GET /api/diag there shows the latest from each board). */
+void side_link_start_diagnostics(const char *board);
+
 /* Tells the P4 which page this display shows, so it can follow (the center
  * opens Air Ride or Climate while a side shows that controller). */
 void side_link_report_view(cluster_display_target_t self,

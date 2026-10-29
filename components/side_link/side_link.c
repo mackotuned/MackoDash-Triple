@@ -14,6 +14,7 @@
 #include "esp_rom_crc.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "side_display.h"
 
 static const char *TAG = "side_link";
@@ -216,4 +217,44 @@ uint8_t *side_link_theme_file(const char *theme, const char *name, size_t size)
         write_card(theme, path, data, size);
     }
     return data;
+}
+
+static void post_diagnostics(const char *board, const char *text)
+{
+    if (!cluster_wireless_ready()) return;
+    char url[64];
+    snprintf(url, sizeof(url), "http://" CLUSTER_OTA_SERVER "/api/diag?board=%s",
+             board);
+    const esp_http_client_config_t config = {
+        .url = url, .method = HTTP_METHOD_POST, .timeout_ms = 2000,
+    };
+    esp_http_client_handle_t client = esp_http_client_init(&config);
+    if (!client) return;
+    esp_http_client_set_post_field(client, text, (int)strlen(text));
+    esp_http_client_perform(client);
+    esp_http_client_cleanup(client);
+}
+
+static void diagnostics_task(void *argument)
+{
+    const char *board = argument;
+    for (;;) {
+        vTaskDelay(pdMS_TO_TICKS(5000));
+        char render[96];
+        side_display_render_summary(render, sizeof(render));
+        char text[192];
+        snprintf(text, sizeof(text),
+                 "internal %u free (largest %u, lowest %u), PSRAM %u free; %s",
+                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                 (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
+                 (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
+                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), render);
+        ESP_LOGI(TAG, "%s", text);
+        post_diagnostics(board, text);
+    }
+}
+
+void side_link_start_diagnostics(const char *board)
+{
+    xTaskCreate(diagnostics_task, "diagnostics", 4096, (void *)board, 1, NULL);
 }

@@ -1,6 +1,7 @@
 #include "side_display.h"
 
 #include <stddef.h>
+#include <stdio.h>
 #include <stdint.h>
 
 #include "driver/gpio.h"
@@ -15,6 +16,7 @@
 #include "esp_lcd_st7701.h"
 #include "esp_lcd_touch_gt911.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "esp_lv_adapter.h"
 #include "esp_vfs_fat.h"
 #include "freertos/FreeRTOS.h"
@@ -51,6 +53,54 @@ static const char *TAG = "side_display";
 #define SIDE_SD_D3_PIN IO_EXPANDER_PIN_NUM_4
 
 static esp_io_expander_handle_t board_expander;
+
+/* Drawing load, gathered from LVGL display events (LVGL task). */
+static struct {
+    uint32_t frames;
+    uint64_t render_us;
+    uint32_t worst_us;
+    uint64_t pixels;
+    int64_t started_us;
+} render_stats;
+
+static void render_event(lv_event_t *event)
+{
+    const lv_event_code_t code = lv_event_get_code(event);
+    if (code == LV_EVENT_RENDER_START) {
+        render_stats.started_us = esp_timer_get_time();
+    } else if (code == LV_EVENT_FLUSH_START) {
+        const lv_area_t *area = lv_event_get_param(event);
+        if (area) render_stats.pixels += (uint64_t)lv_area_get_size(area);
+    } else if (code == LV_EVENT_REFR_READY && render_stats.started_us != 0) {
+        const uint32_t took = (uint32_t)(esp_timer_get_time() -
+                                         render_stats.started_us);
+        render_stats.render_us += took;
+        if (took > render_stats.worst_us) render_stats.worst_us = took;
+        render_stats.frames++;
+        render_stats.started_us = 0;
+    }
+}
+
+void side_display_render_summary(char *output, size_t size)
+{
+    static int64_t last_us;
+    const int64_t now = esp_timer_get_time();
+    const float seconds = last_us ? (float)(now - last_us) / 1e6f : 1.0f;
+    last_us = now;
+    if (esp_lv_adapter_lock(100) != ESP_OK) {
+        snprintf(output, size, "render: busy");
+        return;
+    }
+    const uint32_t frames = render_stats.frames;
+    const uint32_t average = frames ? (uint32_t)(render_stats.render_us / frames) : 0U;
+    const uint32_t worst = render_stats.worst_us;
+    const uint64_t pixels = render_stats.pixels;
+    render_stats = (typeof(render_stats)){0};
+    esp_lv_adapter_unlock();
+    snprintf(output, size, "%.1f fps, render avg %u us worst %u us, %u kpx/s",
+             frames / seconds, (unsigned)average, (unsigned)worst,
+             (unsigned)((float)pixels / 1000.0f / seconds));
+}
 
 static esp_err_t touch_start(i2c_master_bus_handle_t i2c_bus,
                              esp_io_expander_handle_t io_expander,
@@ -321,6 +371,9 @@ esp_err_t side_display_start(side_display_builder_t builder, void *context,
     ESP_RETURN_ON_FALSE(display != NULL, ESP_FAIL, TAG,
                         "LVGL display registration failed");
     lv_display_set_default(display);
+    lv_display_add_event_cb(display, render_event, LV_EVENT_RENDER_START, NULL);
+    lv_display_add_event_cb(display, render_event, LV_EVENT_FLUSH_START, NULL);
+    lv_display_add_event_cb(display, render_event, LV_EVENT_REFR_READY, NULL);
     if (enable_touch) {
         ESP_RETURN_ON_ERROR(touch_start(i2c_bus, io_expander, display), TAG,
                             "Touch initialization failed");

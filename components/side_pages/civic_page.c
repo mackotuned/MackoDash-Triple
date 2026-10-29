@@ -4,6 +4,7 @@
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
 #include "gauge_filter.h"
+#include "gauge_needle.h"
 #include "side_image.h"
 #include "src/misc/cache/instance/lv_image_cache.h"
 #include "side_pages_internal.h"
@@ -21,8 +22,8 @@
 #define SPEEDO_MAX_TENTHS_MPH 1200.0f
 
 typedef struct {
-    lv_obj_t *line;
-    lv_point_precise_t points[2];
+    gauge_needle_t needle;
+    bool created;
     float pivot_x, pivot_y;
     float length, tail;
     float start_deg, sweep_deg; /* angle = start + sweep * value / maximum */
@@ -48,23 +49,17 @@ static void gauge_create(civic_gauge_t *gauge, float x, float y, float length,
                          float maximum, int32_t width)
 {
     *gauge = (civic_gauge_t){
+        .created = true,
         .pivot_x = x, .pivot_y = y, .length = length, .tail = tail,
         .start_deg = start_deg, .sweep_deg = sweep_deg, .maximum = maximum,
         .shown = INT32_MIN,
     };
-    gauge->line = lv_line_create(page_screen);
-    lv_obj_set_pos(gauge->line, 0, 0);
-    lv_obj_set_size(gauge->line, 480, 480);
-    lv_obj_set_style_line_width(gauge->line, width, LV_PART_MAIN);
-    lv_obj_set_style_line_rounded(gauge->line, true, LV_PART_MAIN);
-    lv_obj_set_style_line_color(gauge->line, lv_color_hex(NEEDLE_RGB),
-                                LV_PART_MAIN);
-    lv_obj_set_clickable(gauge->line, false);
+    gauge_needle_init(&gauge->needle, page_screen, width, NEEDLE_RGB);
 }
 
 static void gauge_frame(civic_gauge_t *gauge, uint32_t now_ms)
 {
-    if (!gauge->line) return;
+    if (!gauge->created) return;
     float value = gauge_filter_update(&gauge->filter, gauge->target, now_ms,
                                       NEEDLE_FILTER_MS);
     if (value < 0.0f) value = 0.0f;
@@ -74,13 +69,8 @@ static void gauge_frame(civic_gauge_t *gauge, uint32_t now_ms)
     const int32_t tenths = (int32_t)lroundf(degrees * 10.0f);
     if (tenths == gauge->shown) return;
     gauge->shown = tenths;
-    const float radians = (degrees - 90.0f) * (float)M_PI / 180.0f;
-    const float dx = cosf(radians), dy = sinf(radians);
-    gauge->points[0] = (lv_point_precise_t){gauge->pivot_x - dx * gauge->tail,
-                                            gauge->pivot_y - dy * gauge->tail};
-    gauge->points[1] = (lv_point_precise_t){gauge->pivot_x + dx * gauge->length,
-                                            gauge->pivot_y + dy * gauge->length};
-    lv_line_set_points(gauge->line, gauge->points, 2);
+    gauge_needle_set(&gauge->needle, gauge->pivot_x, gauge->pivot_y,
+                     gauge->length, gauge->tail, degrees);
 }
 
 static void civic_frame(lv_timer_t *timer)

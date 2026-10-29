@@ -7,6 +7,7 @@
 #include "esp_err.h"
 
 #include "gauge_filter.h"
+#include "gauge_needle.h"
 #include "side_image.h"
 
 SIDE_BLOB_DECLARE(speedo_480_rgb565);
@@ -28,8 +29,7 @@ static const lv_opa_t classic_opacities[SPEEDOMETER_GLOW_LAYER_COUNT] = {
 };
 
 static lv_obj_t *speedometer_screen;
-static lv_obj_t *speedometer_scale;
-static lv_obj_t *speedometer_needle;
+static gauge_needle_t speedometer_needle;
 static lv_obj_t *speedometer_background;
 static lv_obj_t *speedometer_glow_layers[SPEEDOMETER_GLOW_LAYER_COUNT];
 static lv_obj_t *speedometer_offline_border;
@@ -50,7 +50,15 @@ static void apply_accent(void)
         lv_obj_set_style_arc_color(speedometer_glow_layers[index], color,
                                    LV_PART_INDICATOR);
     }
-    lv_obj_set_style_line_color(speedometer_needle, color, LV_PART_MAIN);
+    lv_obj_set_style_line_color(speedometer_needle.line, color, LV_PART_MAIN);
+}
+
+/* 0 MPH at 130 degrees left of 12 o'clock, 260 degree sweep (the face). */
+static void needle_set(uint16_t tenths_mph)
+{
+    gauge_needle_set(&speedometer_needle, 240.0f, 240.0f,
+                     SPEEDOMETER_NEEDLE_LENGTH, 0.0f,
+                     -130.0f + 260.0f * tenths_mph / SPEEDOMETER_SCALE_MAX);
 }
 
 /* Runs every frame; only moves the needle while the speedometer is shown. */
@@ -69,8 +77,7 @@ static void speedometer_frame(lv_timer_t *timer)
     for (size_t index = 0; index < SPEEDOMETER_GLOW_LAYER_COUNT; ++index) {
         lv_arc_set_value(speedometer_glow_layers[index], tenths_mph);
     }
-    lv_scale_set_line_needle_value(speedometer_scale, speedometer_needle,
-                                   SPEEDOMETER_NEEDLE_LENGTH, tenths_mph);
+    needle_set(tenths_mph);
     rendered_tenths_mph = tenths_mph;
     speed_rendered = true;
 }
@@ -106,23 +113,8 @@ void side_speedometer_create(lv_obj_t *screen)
         lv_obj_set_style_arc_rounded(glow, true, LV_PART_INDICATOR);
     }
 
-    speedometer_scale = lv_scale_create(screen);
-    lv_obj_set_size(speedometer_scale, 480, 480);
-    lv_obj_center(speedometer_scale);
-    lv_scale_set_mode(speedometer_scale, LV_SCALE_MODE_ROUND_INNER);
-    lv_scale_set_range(speedometer_scale, 0, SPEEDOMETER_SCALE_MAX);
-    lv_scale_set_angle_range(speedometer_scale, 260);
-    lv_scale_set_rotation(speedometer_scale, 140);
-    lv_scale_set_total_tick_count(speedometer_scale, 0);
-    lv_scale_set_label_show(speedometer_scale, false);
-    lv_obj_set_style_bg_opa(speedometer_scale, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_arc_width(speedometer_scale, 0, LV_PART_MAIN);
-
-    speedometer_needle = lv_line_create(speedometer_scale);
-    lv_obj_set_style_line_width(speedometer_needle, 5, LV_PART_MAIN);
-    lv_obj_set_style_line_rounded(speedometer_needle, true, LV_PART_MAIN);
-    lv_scale_set_line_needle_value(speedometer_scale, speedometer_needle,
-                                   SPEEDOMETER_NEEDLE_LENGTH, 0);
+    gauge_needle_init(&speedometer_needle, screen, 5, accent_rgb);
+    needle_set(0);
     apply_accent();
 
     lv_obj_t *hub = lv_obj_create(screen);
@@ -155,7 +147,7 @@ void side_speedometer_set_graphite(bool graphite)
 {
     graphite_theme = graphite;
     side_image_select(&speedometer_face_image, graphite);
-    lv_obj_set_hidden(speedometer_needle, graphite);
+    lv_obj_set_hidden(speedometer_needle.line, graphite);
     for (size_t index = 0; index < SPEEDOMETER_GLOW_LAYER_COUNT; ++index) {
         lv_obj_t *glow = speedometer_glow_layers[index];
         const lv_coord_t diameter = graphite ? 424 : classic_diameters[index];

@@ -276,6 +276,71 @@ static esp_err_t report_handler(httpd_req_t *request)
     return reply(request, NULL, true, "ok");
 }
 
+/* Latest diagnostics line per board (memory, drawing load), so problems
+ * can be read over Wi-Fi without a USB cable. */
+#define DIAG_BOARDS 4U
+#define DIAG_TEXT 192U
+static struct {
+    char board[12];
+    char text[DIAG_TEXT];
+    int64_t received_us;
+} diagnostics[DIAG_BOARDS];
+static portMUX_TYPE diagnostics_lock = portMUX_INITIALIZER_UNLOCKED;
+
+static esp_err_t diag_post_handler(httpd_req_t *request)
+{
+    char query[48];
+    char board[12];
+    char body[DIAG_TEXT];
+    if (httpd_req_get_url_query_str(request, query, sizeof(query)) != ESP_OK ||
+        httpd_query_key_value(query, "board", board, sizeof(board)) != ESP_OK ||
+        request->content_len <= 0 || request->content_len >= (int)sizeof(body)) {
+        return reply(request, "400 Bad Request", false, "bad diagnostics");
+    }
+    int received = 0;
+    while (received < request->content_len) {
+        const int count = httpd_req_recv(request, body + received,
+                                         request->content_len - received);
+        if (count <= 0) return ESP_FAIL;
+        received += count;
+    }
+    body[received] = '\0';
+    taskENTER_CRITICAL(&diagnostics_lock);
+    size_t slot = DIAG_BOARDS;
+    for (size_t index = 0; index < DIAG_BOARDS; ++index) {
+        if (strcmp(diagnostics[index].board, board) == 0 ||
+            (slot == DIAG_BOARDS && diagnostics[index].board[0] == '\0')) {
+            slot = index;
+            if (strcmp(diagnostics[index].board, board) == 0) break;
+        }
+    }
+    if (slot < DIAG_BOARDS) {
+        strlcpy(diagnostics[slot].board, board, sizeof(diagnostics[slot].board));
+        strlcpy(diagnostics[slot].text, body, sizeof(diagnostics[slot].text));
+        diagnostics[slot].received_us = esp_timer_get_time();
+    }
+    taskEXIT_CRITICAL(&diagnostics_lock);
+    return reply(request, NULL, true, "ok");
+}
+
+static esp_err_t diag_get_handler(httpd_req_t *request)
+{
+    cJSON *json = cJSON_CreateObject();
+    if (!json) return httpd_resp_send_500(request);
+    const int64_t now = esp_timer_get_time();
+    for (size_t index = 0; index < DIAG_BOARDS; ++index) {
+        taskENTER_CRITICAL(&diagnostics_lock);
+        typeof(diagnostics[0]) copy = diagnostics[index];
+        taskEXIT_CRITICAL(&diagnostics_lock);
+        if (copy.board[0] == '\0') continue;
+        cJSON *entry = cJSON_AddObjectToObject(json, copy.board);
+        cJSON_AddStringToObject(entry, "text", copy.text);
+        cJSON_AddNumberToObject(entry, "ageS",
+                                (double)((now - copy.received_us) / 1000000LL));
+    }
+    return send_json(request, NULL, json);
+}
+
 static esp_err_t status_handler(httpd_req_t *request)
 {
     taskENTER_CRITICAL(&status_lock);
@@ -330,6 +395,8 @@ esp_err_t ota_service_register(httpd_handle_t server)
         {.uri = "/api/ota/upload", .method = HTTP_POST, .handler = upload_handler},
         {.uri = "/api/ota/report", .method = HTTP_POST, .handler = report_handler},
         {.uri = "/api/ota/status", .method = HTTP_GET, .handler = status_handler},
+        {.uri = "/api/diag", .method = HTTP_POST, .handler = diag_post_handler},
+        {.uri = "/api/diag", .method = HTTP_GET, .handler = diag_get_handler},
     };
     for (size_t index = 0; index < OTA_SERVICE_URI_COUNT; ++index) {
         ESP_RETURN_ON_ERROR(httpd_register_uri_handler(server, &handlers[index]),

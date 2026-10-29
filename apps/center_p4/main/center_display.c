@@ -16,6 +16,7 @@
 #include "esp_lv_decoder.h"
 #include "esp_timer.h"
 #include "gauge_filter.h"
+#include "gauge_needle.h"
 #include "hondata_can.h"
 #include "log_overlay.h"
 #include "odometer.h"
@@ -89,8 +90,7 @@ static lv_obj_t *odo_window;
 static struct {
     lv_obj_t *layer;
     lv_obj_t *face;
-    lv_obj_t *needle;
-    lv_point_precise_t needle_points[2];
+    gauge_needle_t needle;
     lv_obj_t *odo_digits[CIVIC_ODO_CELLS];
     lv_obj_t *trip_digits[CIVIC_TRIP_CELLS];
     lv_obj_t *shift_led;
@@ -179,15 +179,10 @@ static void civic_set_rpm(uint16_t rpm, bool flash_on)
 {
     if (!tach.valid || rpm != tach.rpm) {
         const float clamped = rpm < CIVIC_RPM_MAX ? rpm : CIVIC_RPM_MAX;
-        const float radians = (CIVIC_SWEEP_START_DEG +
-                               CIVIC_SWEEP_DEG * clamped / CIVIC_RPM_MAX - 90.0f) *
-                              (float)M_PI / 180.0f;
-        const float dx = cosf(radians), dy = sinf(radians);
-        civic.needle_points[0] = (lv_point_precise_t){
-            400.0f - dx * CIVIC_NEEDLE_TAIL, 400.0f - dy * CIVIC_NEEDLE_TAIL};
-        civic.needle_points[1] = (lv_point_precise_t){
-            400.0f + dx * CIVIC_NEEDLE_LENGTH, 400.0f + dy * CIVIC_NEEDLE_LENGTH};
-        lv_line_set_points(civic.needle, civic.needle_points, 2);
+        gauge_needle_set(&civic.needle, 400.0f, 400.0f, CIVIC_NEEDLE_LENGTH,
+                         CIVIC_NEEDLE_TAIL,
+                         CIVIC_SWEEP_START_DEG +
+                             CIVIC_SWEEP_DEG * clamped / CIVIC_RPM_MAX);
     }
     /* White like the stock needle until a shift stage or the redline. */
     uint32_t rgb = CIVIC_NEEDLE_RGB;
@@ -199,7 +194,8 @@ static void civic_set_rpm(uint16_t rpm, bool flash_on)
     if (rpm >= settings.engine.redline_rpm) rgb = settings.appearance.critical_rgb;
     if (!flash_on) rgb = CIVIC_NEEDLE_RGB;
     if (!tach.valid || rgb != civic.needle_rgb) {
-        lv_obj_set_style_line_color(civic.needle, lv_color_hex(rgb), LV_PART_MAIN);
+        lv_obj_set_style_line_color(civic.needle.line, lv_color_hex(rgb),
+                                    LV_PART_MAIN);
         civic.needle_rgb = rgb;
     }
     const bool shift_on = settings.engine.shift_light_enabled &&
@@ -563,14 +559,8 @@ static void civic_create(lv_obj_t *screen)
     lv_obj_set_hidden(civic.shift_led, true);
 
     /* Drawn last so it passes over the printed hub and the counters. */
-    civic.needle = lv_line_create(civic.layer);
-    lv_obj_set_pos(civic.needle, 0, 0);
-    lv_obj_set_size(civic.needle, 800, 800);
-    lv_obj_set_style_line_width(civic.needle, 14, LV_PART_MAIN);
-    lv_obj_set_style_line_rounded(civic.needle, true, LV_PART_MAIN);
+    gauge_needle_init(&civic.needle, civic.layer, 14, CIVIC_NEEDLE_RGB);
     civic.needle_rgb = CIVIC_NEEDLE_RGB;
-    lv_obj_set_style_line_color(civic.needle, lv_color_hex(CIVIC_NEEDLE_RGB),
-                                LV_PART_MAIN);
     lv_obj_set_hidden(civic.layer, true);
 }
 

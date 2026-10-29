@@ -185,6 +185,7 @@ void app_main(void)
     /* Theme files; the display works without a card (themes then come
      * from the P4 each boot). */
     side_display_sd_mount();
+    side_link_start_diagnostics("left");
 
     const cluster_wireless_config_t wireless_config = {
         .role = CLUSTER_WIRELESS_ROLE_LEFT,
