@@ -23,13 +23,7 @@
 
 #define SIDE_LCD_H_RES 480
 #define SIDE_LCD_V_RES 480
-/* 16 MHz is ~57 Hz with these porches; the lower clock leaves PSRAM
- * bandwidth for drawing so the panel stream never runs dry (it showed as a
- * twitching picture while values changed quickly). */
-#define SIDE_LCD_PIXEL_CLOCK_HZ (16 * 1000 * 1000)
-/* Lines per bounce buffer (two in internal RAM): slack against PSRAM
- * contention from LVGL drawing and buffer copies. */
-#define SIDE_LCD_BOUNCE_LINES 40
+#define SIDE_LCD_PIXEL_CLOCK_HZ (18 * 1000 * 1000)
 
 #define SIDE_I2C_SDA_GPIO 15
 #define SIDE_I2C_SCL_GPIO 7
@@ -264,7 +258,7 @@ esp_err_t side_display_start(side_display_builder_t builder, void *context,
         .data_width = 16,
         .bits_per_pixel = 16,
         .num_fbs = 3,
-        .bounce_buffer_size_px = SIDE_LCD_BOUNCE_LINES * SIDE_LCD_H_RES,
+        .bounce_buffer_size_px = 10 * SIDE_LCD_H_RES,
         .psram_trans_align = 64,
         .hsync_gpio_num = SIDE_LCD_HSYNC_GPIO,
         .vsync_gpio_num = SIDE_LCD_VSYNC_GPIO,
