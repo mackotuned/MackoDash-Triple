@@ -85,18 +85,11 @@ class Face:
         noise.putdata([128 + int(rnd.gauss(0, 7)) for _ in range(noise.width * noise.height)])
         noise = noise.resize((S, S), Image.BICUBIC).filter(ImageFilter.GaussianBlur(SS * 0.6))
         face = ImageChops.add(face, Image.merge("RGB", [noise] * 3), scale=1.0, offset=-128)
-        # dark bezel ring with an inner shadow
-        ring = Image.new("L", (S, S), 0)
-        rd = ImageDraw.Draw(ring)
-        rd.ellipse([0, 0, S, S], fill=255)
-        rd.ellipse([self.s(9), self.s(9), S - self.s(9), S - self.s(9)], fill=0)
-        shadow = Image.new("L", (S, S), 0)
-        ImageDraw.Draw(shadow).ellipse([0, 0, S, S], fill=200)
-        ImageDraw.Draw(shadow).ellipse([self.s(9), self.s(9), S - self.s(9), S - self.s(9)], fill=0)
-        shadow = shadow.filter(ImageFilter.GaussianBlur(self.s(9)))
-        face = Image.composite(Image.new("RGB", (S, S), (8, 8, 9)), face, shadow)
-        face = Image.composite(Image.new("RGB", (S, S), (14, 14, 15)), face, ring)
-        return face
+        # no drawn rim (the round screen is the bezel), only a faint falloff
+        shadow = Image.new("L", (S, S), 255)
+        ImageDraw.Draw(shadow).ellipse([self.s(6), self.s(6), S - self.s(6), S - self.s(6)], fill=0)
+        shadow = shadow.filter(ImageFilter.GaussianBlur(self.s(6))).point(lambda v: int(v * 0.5))
+        return Image.composite(Image.new("RGB", (S, S), (16, 16, 18)), face, shadow)
 
     def ink(self, color, draw_fn):
         """Draws into a mask, softens it a touch like print, composites."""
@@ -134,7 +127,7 @@ class Face:
         return out
 
 
-def needle(img, c, length, tail, deg, width, scale=1):
+def needle(img, c, length, tail, deg, width, hub_r):
     """Tapered white needle on a black hub (preview only)."""
     big = img.resize((img.width * SS, img.height * SS), Image.BICUBIC)
     d = ImageDraw.Draw(big)
@@ -144,15 +137,15 @@ def needle(img, c, length, tail, deg, width, scale=1):
     side = width * SS / 2
     left = polar(back, side, deg - 90)
     right = polar(back, side, deg + 90)
-    tip_l = polar(tip, side * 0.35, deg - 90)
-    tip_r = polar(tip, side * 0.35, deg + 90)
+    tip_l = polar(tip, side * 0.3, deg - 90)
+    tip_r = polar(tip, side * 0.3, deg + 90)
     shadow = Image.new("L", big.size, 0)
     ImageDraw.Draw(shadow).polygon([(p[0] + 6 * SS, p[1] + 8 * SS) for p in (left, tip_l, tip_r, right)], fill=150)
     shadow = shadow.filter(ImageFilter.GaussianBlur(6 * SS))
     big = Image.composite(Image.new("RGB", big.size, (10, 10, 12)), big, shadow)
     d = ImageDraw.Draw(big)
     d.polygon([left, tip_l, tip_r, right], fill=NEEDLE)
-    hub = 0.06 * scale * img.width * SS
+    hub = hub_r * SS
     d.ellipse([cc[0] - hub, cc[1] - hub, cc[0] + hub, cc[1] + hub], fill=(12, 12, 13))
     d.ellipse([cc[0] - hub * 0.55, cc[1] - hub * 0.75, cc[0] + hub * 0.1, cc[1] - hub * 0.3], fill=(44, 44, 48))
     return big.resize(img.size, Image.LANCZOS)
@@ -162,73 +155,90 @@ def angle(value, top, sweep):
     return sweep[0] + (sweep[1] - sweep[0]) * value / top
 
 
+def lcd_digits(d, box, text, px):
+    d.text(((box[0] + box[2]) / 2, (box[1] + box[3]) / 2), text,
+           font=ImageFont.truetype(FONT, px), fill=(30, 34, 30), anchor="mm")
+
+
 def tachometer(layout):
     f = Face(800)
     c = f.c
     a_red = angle(TACH_RED_FROM, 8000, TACH_SWEEP)
-    f.band(c, 362, 342, TACH_SWEEP[0], a_red, BAND)
-    f.band(c, 362, 342, a_red, TACH_SWEEP[1], RED)
+    # scale runs out to the screen edge
+    f.band(c, 399, 377, TACH_SWEEP[0], a_red, BAND)
+    f.band(c, 399, 377, a_red, TACH_SWEEP[1], RED)
     for rpm in range(0, 8001, 250):
         deg = angle(rpm, 8000, TACH_SWEEP)
         if rpm % 1000 == 0:
-            f.tick(c, 364, 322, deg, 5.5)
+            f.tick(c, 401, 350, deg, 6)
         elif rpm % 500 == 0:
-            f.tick(c, 364, 334, deg, 4)
+            f.tick(c, 401, 364, deg, 4.5)
         else:
-            f.tick(c, 364, 346, deg, 3)
+            f.tick(c, 401, 378, deg, 3.2)
     for n in range(9):
         deg = angle(n * 1000, 8000, TACH_SWEEP)
-        x, y = polar((400, 400), 280, deg)
-        f.text((x, y), str(n), 66)
-    f.text((400, 262), "x1000r/min", 25)
-    # odometer LCD window
-    box = (290, 548, 510, 612)
-    f.d.rounded_rectangle([f.s(box[0]) - f.s(5), f.s(box[1]) - f.s(5), f.s(box[2]) + f.s(5),
-                           f.s(box[3]) + f.s(5)], radius=f.s(8), fill=(20, 20, 22))
-    f.d.rounded_rectangle([f.s(v) for v in box], radius=f.s(5), fill=(150, 156, 146))
-    for x in (344, 456):
+        x, y = polar((400, 400), 312, deg)
+        f.text((x, y), str(n), 74)
+    f.text((400, 196), "x1000r/min", 26)
+    # odometer LCD above the hub, trip counter below, as on the EK speedo
+    odo = (286, 240, 514, 304)
+    f.d.rounded_rectangle([f.s(odo[0] - 6), f.s(odo[1] - 6), f.s(odo[2] + 6), f.s(odo[3] + 6)],
+                          radius=f.s(6), fill=(18, 18, 20))
+    f.d.rounded_rectangle([f.s(v) for v in odo], radius=f.s(3), fill=(150, 156, 146))
+    trip = (322, 486, 478, 534)
+    f.d.rounded_rectangle([f.s(trip[0] - 6), f.s(trip[1] - 6), f.s(trip[2] + 6), f.s(trip[3] + 6)],
+                          radius=f.s(6), fill=(14, 14, 16))
+    cell = (trip[2] - trip[0] - 3 * 6) / 4
+    for i in range(4):
+        x0 = trip[0] + i * (cell + 6)
+        fill = (236, 236, 232) if i == 3 else (6, 6, 7)
+        f.d.rectangle([f.s(x0), f.s(trip[1]), f.s(x0 + cell), f.s(trip[3])], fill=fill)
+    for x in (352, 448):
         f.screw((x, 400))
     out = f.save("tach_800.png")
     layout["tach"] = dict(center=[400, 400], sweep_deg=list(TACH_SWEEP), range=[0, 8000],
-                          red_from=TACH_RED_FROM, needle_length=330, odometer_box=list(box))
-    preview = needle(out, (400, 400), 330, 40, angle(3000, 8000, TACH_SWEEP), 18, scale=1.0)
+                          red_from=TACH_RED_FROM, needle_length=390, needle_tail=80, hub_radius=30,
+                          odometer_box=list(odo), trip_box=list(trip), trip_cells=4)
+    preview = needle(out, (400, 400), 390, 80, angle(3000, 8000, TACH_SWEEP), 22, 30)
     d = ImageDraw.Draw(preview)
-    d.text(((box[0] + box[2]) / 2, (box[1] + box[3]) / 2), "052724", font=ImageFont.truetype(FONT, 46),
-           fill=(32, 36, 32), anchor="mm")
+    lcd_digits(d, odo, "052724", 50)
+    for i, digit in enumerate("0012"):
+        x0 = trip[0] + i * (cell + 6)
+        d.text((x0 + cell / 2, (trip[1] + trip[3]) / 2), digit, font=ImageFont.truetype(FONT, 36),
+               fill=(16, 16, 18) if i == 3 else (236, 236, 232), anchor="mm")
     preview.save(os.path.join(OUT, "tach_800_preview.png"))
-
 
 def speedometer(layout):
     f = Face(480)
     c = f.c
-    f.band(c, 220, 202, SPEEDO_SWEEP[0], SPEEDO_SWEEP[1], BAND)
+    f.band(c, 239, 225, SPEEDO_SWEEP[0], SPEEDO_SWEEP[1], BAND)
     for mph in range(0, SPEEDO_MAX_MPH + 1, 5):
         deg = angle(mph, SPEEDO_MAX_MPH, SPEEDO_SWEEP)
         if mph % 20 == 0:
-            f.tick(c, 222, 192, deg, 4)
+            f.tick(c, 241, 206, deg, 4.5)
         elif mph % 10 == 0:
-            f.tick(c, 222, 200, deg, 3)
+            f.tick(c, 241, 216, deg, 3.2)
         else:
-            f.tick(c, 222, 210, deg, 2.2)
+            f.tick(c, 241, 226, deg, 2.4)
     for mph in range(0, SPEEDO_MAX_MPH + 1, 20):
         x, y = polar((240, 240), 160, angle(mph, SPEEDO_MAX_MPH, SPEEDO_SWEEP))
-        f.text((x, y), str(mph), 36)
-    f.text((240, 150), "MPH", 22)
-    for x in (204, 276):
+        f.text((x, y), str(mph), 40)
+    f.text((240, 140), "MPH", 24)
+    for x in (212, 268):
         f.screw((x, 240))
     out = f.save("speedo_480.png")
     layout["speedo"] = dict(center=[240, 240], sweep_deg=list(SPEEDO_SWEEP), range=[0, SPEEDO_MAX_MPH],
-                            needle_length=196)
-    needle(out, (240, 240), 196, 20, angle(45, SPEEDO_MAX_MPH, SPEEDO_SWEEP), 12, scale=0.9).save(
+                            needle_length=234, needle_tail=50, hub_radius=20)
+    needle(out, (240, 240), 234, 50, angle(45, SPEEDO_MAX_MPH, SPEEDO_SWEEP), 14, 20).save(
         os.path.join(OUT, "speedo_480_preview.png"))
-
 
 def fuel_temp(layout):
     f = Face(480)
-    fuel_c, temp_c = (104, 244), (376, 244)
-    fuel_sweep = (40, 140)    # F at the top, E at the bottom, on the right of the hub
-    temp_sweep = (-40, -140)  # H at the top, C at the bottom, on the left of the hub
-    r_out, r_in = 98, 88
+    # two big gauges facing each other, hubs near the edges like the EK pod
+    fuel_c, temp_c = (62, 240), (418, 240)
+    fuel_sweep = (32, 148)    # F at the top, E at the bottom, right of the hub
+    temp_sweep = (-32, -148)  # H at the top, C at the bottom, left of the hub
+    r_out, r_in = 162, 148
     for hub, sweep, low_red in ((fuel_c, fuel_sweep, True), (temp_c, temp_sweep, False)):
         a0, a1 = sorted(sweep)
         hub = (f.s(hub[0]), f.s(hub[1]))  # band and tick work in supersampled pixels
@@ -236,21 +246,21 @@ def fuel_temp(layout):
         for i in range(5):
             deg = sweep[0] + (sweep[1] - sweep[0]) * i / 4
             red = (low_red and i == 4) or (not low_red and i == 0)
-            f.tick(hub, r_out + 2, r_in - (10 if i % 2 == 0 else 2), deg, 4 if i % 2 == 0 else 2.5,
+            f.tick(hub, r_out + 3, r_in - (18 if i % 2 == 0 else 4), deg, 5.5 if i % 2 == 0 else 3.5,
                    RED if red else INK)
-    f.text(polar(fuel_c, 124, fuel_sweep[0]), "F", 26)
-    f.text(polar(fuel_c, 124, fuel_sweep[1]), "E", 26)
-    f.text(polar(temp_c, 124, temp_sweep[0]), "H", 26)
-    f.text(polar(temp_c, 124, temp_sweep[1]), "C", 26)
+    f.text(polar(fuel_c, 192, fuel_sweep[0]), "F", 38)
+    f.text(polar(fuel_c, 192, fuel_sweep[1]), "E", 38)
+    f.text(polar(temp_c, 192, temp_sweep[0]), "H", 38)
+    f.text(polar(temp_c, 192, temp_sweep[1]), "C", 38)
 
     def pump(d):  # fuel pump icon
-        x, y, s = f.s(140), f.s(258), SS
+        x, y, s = f.s(118), f.s(268), SS * 1.5
         d.rounded_rectangle([x, y, x + 18 * s, y + 30 * s], radius=3 * s, outline=255, width=int(3 * s))
         d.rectangle([x + 4 * s, y + 5 * s, x + 14 * s, y + 12 * s], fill=255)
         d.line([x + 18 * s, y + 8 * s, x + 25 * s, y + 13 * s, x + 25 * s, y + 26 * s], fill=255, width=int(3 * s))
 
     def coolant(d):  # thermometer in waves
-        x, y, s = f.s(336), f.s(254), SS
+        x, y, s = f.s(352), f.s(262), SS * 1.5
         d.line([x, y, x, y + 26 * s], fill=255, width=int(4 * s))
         d.ellipse([x - 6 * s, y + 24 * s, x + 6 * s, y + 36 * s], fill=255)
         for k in (8, 14):
@@ -261,14 +271,15 @@ def fuel_temp(layout):
     f.ink(INK, pump)
     f.ink(INK, coolant)
     for hub in (fuel_c, temp_c):
-        f.screw((hub[0], hub[1] + 50))
+        f.screw((hub[0] + (26 if hub is fuel_c else -26), hub[1] + 40))
     out = f.save("fueltemp_480.png")
-    layout["fuel"] = dict(center=list(fuel_c), sweep_deg=list(fuel_sweep), range=[0, 100], needle_length=92)
-    layout["temp"] = dict(center=list(temp_c), sweep_deg=list(temp_sweep), range=[0, 100], needle_length=92)
-    p = needle(out, fuel_c, 92, 10, fuel_sweep[0] + (fuel_sweep[1] - fuel_sweep[0]) * 0.25, 9, scale=0.55)
-    p = needle(p, temp_c, 92, 10, temp_sweep[0] + (temp_sweep[1] - temp_sweep[0]) * 0.5, 9, scale=0.55)
+    layout["fuel"] = dict(center=list(fuel_c), sweep_deg=list(fuel_sweep), range=[0, 100],
+                          needle_length=164, needle_tail=30, hub_radius=16)
+    layout["temp"] = dict(center=list(temp_c), sweep_deg=list(temp_sweep), range=[0, 100],
+                          needle_length=164, needle_tail=30, hub_radius=16)
+    p = needle(out, fuel_c, 164, 30, fuel_sweep[0] + (fuel_sweep[1] - fuel_sweep[0]) * 0.25, 11, 16)
+    p = needle(p, temp_c, 164, 30, temp_sweep[0] + (temp_sweep[1] - temp_sweep[0]) * 0.5, 11, 16)
     p.save(os.path.join(OUT, "fueltemp_480_preview.png"))
-
 
 if __name__ == "__main__":
     layout = {"note": "angles in degrees clockwise from 12 o'clock"}

@@ -14,13 +14,22 @@
       8000
     ],
     "red_from": 7000,
-    "needle_length": 330,
+    "needle_length": 390,
+    "needle_tail": 80,
+    "hub_radius": 30,
     "odometer_box": [
-      290,
-      548,
-      510,
-      612
-    ]
+      286,
+      240,
+      514,
+      304
+    ],
+    "trip_box": [
+      322,
+      486,
+      478,
+      534
+    ],
+    "trip_cells": 4
   },
   "speedo": {
     "center": [
@@ -35,36 +44,42 @@
       0,
       120
     ],
-    "needle_length": 196
+    "needle_length": 234,
+    "needle_tail": 50,
+    "hub_radius": 20
   },
   "fuel": {
     "center": [
-      104,
-      244
+      62,
+      240
     ],
     "sweep_deg": [
-      40,
-      140
+      32,
+      148
     ],
     "range": [
       0,
       100
     ],
-    "needle_length": 92
+    "needle_length": 164,
+    "needle_tail": 30,
+    "hub_radius": 16
   },
   "temp": {
     "center": [
-      376,
-      244
+      418,
+      240
     ],
     "sweep_deg": [
-      -40,
-      -140
+      -32,
+      -148
     ],
     "range": [
       0,
       100
     ],
-    "needle_length": 92
+    "needle_length": 164,
+    "needle_tail": 30,
+    "hub_radius": 16
   }
 }
