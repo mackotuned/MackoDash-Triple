@@ -516,6 +516,17 @@ static void startup_sweep_value(void *target, int32_t rpm)
 {
     (void)target;
     tach_set_rpm((uint16_t)rpm);
+    if (civic.active && civic.swap) {
+        /* The speedo-in-the-centre layout sweeps its speedo needle; the
+         * first live speed redraws it from zero. */
+        const civic_ek_trim_t *trim = civic.trim;
+        const float scale = 800.0f / 480.0f;
+        gauge_needle_set(&civic.needle, 400.0f, 400.0f, trim->speedo_length * scale,
+                         trim->speedo_tail * scale,
+                         trim->speedo_start_deg +
+                             trim->speedo_sweep_deg * (float)rpm / RPM_SCALE_MAX);
+        civic.speed_shown = INT32_MIN;
+    }
 }
 
 static void startup_sweep_complete(lv_anim_t *animation)
