@@ -352,6 +352,7 @@ cluster_protocol_result_t cluster_left_settings_encode(
     payload[57] = settings->pressure_style;
     payload[58] = settings->side_boost;
     payload[59] = settings->civic_trim;
+    payload[60] = settings->civic_swap ? 1U : 0U;
     return CLUSTER_PROTOCOL_OK;
 }
 
@@ -400,6 +401,7 @@ cluster_protocol_result_t cluster_left_settings_decode(
         ? payload[57] : CLUSTER_PRESSURE_STYLE_QUAD;
     settings->side_boost = payload[58] <= 100U ? payload[58] : 100U;
     settings->civic_trim = payload[59];
+    settings->civic_swap = payload[60] != 0U;
     return CLUSTER_PROTOCOL_OK;
 }
 

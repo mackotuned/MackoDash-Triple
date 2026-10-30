@@ -1605,7 +1605,9 @@ function actionButton(label, action, done) {
 function buildTheme(p) {
   var trimRow = segmented('screenLayout.civicTrim', 'Civic EK trim', CIVIC_TRIMS.map(function (t) { return t[0]; }),
     'Faces, needle colour and tach range for each trim', true);
-  p.appendChild(card(null, [themePick('appearance.theme'), trimRow]));
+  var swapRow = toggle('screenLayout.civicSwap', 'Speedo in the centre',
+    'The tach moves to the left screen; the odometer, trip and logo stay with the speedo');
+  p.appendChild(card(null, [themePick('appearance.theme'), trimRow, swapRow]));
   var picked = null, slots = {};
   var trio = h('div', { class: 'trio' }, ['left', 'center', 'right'].map(function (side) {
     var sl = { art: h('span', { class: 'scr-art' }), cap: h('span', { class: 'scr-cap' }) };
@@ -1651,11 +1653,15 @@ function buildTheme(p) {
   function paint() {
     var theme = S.settings ? Number(getPath(S.settings, 'appearance.theme')) : 0;
     var civic = theme === 2, c = civic ? civicTrimLook() : (THEMES[theme] || THEMES[0])[2];
-    trimRow.style.display = civic ? '' : 'none';
+    var swap = civic && !!(S.settings && getPath(S.settings, 'screenLayout.civicSwap'));
+    trimRow.style.display = swapRow.style.display = civic ? '' : 'none';
     ['left', 'center', 'right'].forEach(function (side) {
-      var kind = side === 'center' ? 0 : civic ? 'civic' : viewOf(side);
+      var kind = side === 'center' ? (swap ? 1 : 0)
+        : civic ? (swap && side === 'left' ? 0 : 'civic') : viewOf(side);
+      var name = civic ? (kind === 0 ? 'Tach' : kind === 1 ? 'Speedometer' : side === 'left' ? 'Speedometer' : 'Fuel and temp')
+        : VIEW_NAMES[side === 'center' ? 0 : viewOf(side)];
       slots[side].art.innerHTML = screenSvg(kind, c, side);
-      slots[side].cap.replaceChildren(document.createTextNode(side), h('b', { text: VIEW_NAMES[side === 'center' ? 0 : viewOf(side)] }));
+      slots[side].cap.replaceChildren(document.createTextNode(side), h('b', { text: name }));
       slots[side].b.className = 'scr-b' + (side === 'center' ? ' ctr' : '') + (picked === side ? ' on' : '');
     });
     var side = picked === 'left' || picked === 'right' ? picked : null;

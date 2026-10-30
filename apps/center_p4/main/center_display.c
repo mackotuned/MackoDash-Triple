@@ -45,6 +45,7 @@ extern const uint8_t boot_logo_png_end[] asm("_binary_boot_logo_png_end");
 
 #define RPM_GLOW_LAYER_COUNT 3U
 #define RPM_SCALE_MAX 9000U
+#define RPM_INPUT_MAX 11000U
 #define RPM_NEEDLE_LENGTH 363
 #define REDLINE_FLASH_PERIOD_MS 100U
 #define NEEDLE_FRAME_PERIOD_MS 16U
@@ -109,6 +110,9 @@ static struct {
     lv_image_dsc_t image;
     const civic_ek_trim_t *trim;
     uint8_t trim_index;
+    bool swap;                 /* the speedo is on this screen, the tach on the left */
+    gauge_spring_t speed_spring;
+    int32_t speed_shown;       /* tenths of a degree last drawn */
     uint32_t needle_rgb;
     bool loaded;
     bool active;
@@ -191,21 +195,24 @@ static void set_led(lv_obj_t *led, bool active, uint32_t color,
 static void civic_set_rpm(uint16_t rpm, bool flash_on)
 {
     const civic_ek_trim_t *trim = civic.trim;
-    if (!tach.valid || rpm != tach.rpm) {
+    if (!civic.swap && (!tach.valid || rpm != tach.rpm)) {
         const float clamped = rpm < trim->rpm_max ? rpm : trim->rpm_max;
         gauge_needle_set(&civic.needle, 400.0f, 400.0f, trim->tach_length,
                          trim->tach_tail,
                          trim->tach_start_deg +
                              trim->tach_sweep_deg * clamped / trim->rpm_max);
     }
-    /* The trim's needle colour until a shift stage or the redline. */
+    /* The trim's needle colour until a shift stage or the redline (the
+     * speedo needle in the swapped layout keeps the trim's colour). */
     uint32_t rgb = trim->needle_rgb;
-    for (size_t stage = 0; stage < CLUSTER_SHIFT_STAGE_COUNT; ++stage) {
+    for (size_t stage = 0; stage < CLUSTER_SHIFT_STAGE_COUNT && !civic.swap; ++stage) {
         if (rpm >= settings.engine.shift_stage_rpm[stage]) {
             rgb = settings.engine.shift_stage_rgb[stage];
         }
     }
-    if (rpm >= settings.engine.redline_rpm) rgb = settings.appearance.critical_rgb;
+    if (rpm >= settings.engine.redline_rpm && !civic.swap) {
+        rgb = settings.appearance.critical_rgb;
+    }
     if (!flash_on) rgb = trim->needle_rgb;
     if (!tach.valid || rgb != civic.needle_rgb) {
         lv_obj_set_style_line_color(civic.needle.line, lv_color_hex(rgb),
@@ -227,6 +234,25 @@ static void civic_set_rpm(uint16_t rpm, bool flash_on)
     tach.valid = true;
 }
 
+/* Swapped layout: the trim's speedo, drawn at 800 px, in mph. */
+static void civic_set_speed(uint16_t speed_tenths_kph, uint32_t now_ms)
+{
+    const civic_ek_trim_t *trim = civic.trim;
+    const float scale = 800.0f / 480.0f;
+    float mph = gauge_spring_update(&civic.speed_spring,
+                                    (float)speed_tenths_kph * 0.0621371f,
+                                    now_ms, 110.0f);
+    if (mph < 0.0f) mph = 0.0f;
+    if (mph > trim->speedo_max_mph) mph = trim->speedo_max_mph;
+    const float degrees = trim->speedo_start_deg +
+                          trim->speedo_sweep_deg * mph / trim->speedo_max_mph;
+    const int32_t tenths = (int32_t)lroundf(degrees * 10.0f);
+    if (tenths == civic.speed_shown) return;
+    civic.speed_shown = tenths;
+    gauge_needle_set(&civic.needle, 400.0f, 400.0f, trim->speedo_length * scale,
+                     trim->speedo_tail * scale, degrees);
+}
+
 static void tach_set_rpm(uint16_t rpm)
 {
     /* At the redline the arc and shift light blink if flashing is enabled. */
@@ -237,6 +263,7 @@ static void tach_set_rpm(uint16_t rpm)
         civic_set_rpm(rpm, flash_on);
         return;
     }
+    if (rpm > RPM_SCALE_MAX) rpm = RPM_SCALE_MAX;
     const uint32_t rgb = flash_on ? tach_color_for_rpm(rpm) : REDLINE_DIM_RGB;
 
     if (!tach.valid || rpm != tach.rpm) {
@@ -284,10 +311,13 @@ static void apply_settings_locked(void)
                                   : CLUSTER_THEME_CLASSIC;
     civic.active = settings.appearance.theme == CLUSTER_THEME_CIVIC_EK;
     const uint8_t trim = settings.screen_layout.civic_trim;
-    if (trim != civic.trim_index) {
-        /* A new trim: drop the old face and load the trim's. */
+    const bool swap = settings.screen_layout.civic_swap;
+    if (trim != civic.trim_index || swap != civic.swap) {
+        /* A new trim or layout: drop the old face and load the new one. */
         civic.trim_index = trim;
         civic.trim = civic_ek_trim(trim);
+        civic.swap = swap;
+        civic.speed_shown = INT32_MIN;
         if (civic.loaded) {
             lv_image_set_src(civic.face, NULL);
             lv_image_cache_drop(&civic.image);
@@ -356,8 +386,12 @@ static void needle_frame(lv_timer_t *timer)
     }
 
     uint16_t target_rpm;
+    uint16_t target_speed = 0U; /* tenths of km/h */
     if (simulation_enabled) {
+        vehicle_fast_state_t simulated = {0};
+        simulation_fill_vehicle(&simulated, now_ms - simulation_started_ms);
         target_rpm = simulation_rpm(now_ms - simulation_started_ms);
+        target_speed = simulated.speed_tenths_kph;
     } else {
         vehicle_fast_state_t vehicle;
         hondata_can_diagnostics_t diagnostics;
@@ -366,9 +400,16 @@ static void needle_frame(lv_timer_t *timer)
         const bool rpm_valid = diagnostics.live_data &&
             vehicle_data_channel_valid(vehicle.valid_channels,
                                        VEHICLE_DATA_RPM);
+        /* Capped at the highest Civic EK tach (Spoon, 11k); the built-in
+         * tach caps at its own 9k in tach_set_rpm. */
         target_rpm = !rpm_valid ? 0U
-            : (vehicle.rpm <= RPM_SCALE_MAX ? vehicle.rpm : RPM_SCALE_MAX);
+            : (vehicle.rpm <= RPM_INPUT_MAX ? vehicle.rpm : RPM_INPUT_MAX);
+        if (diagnostics.live_data &&
+            vehicle_data_channel_valid(vehicle.valid_channels, VEHICLE_DATA_SPEED)) {
+            target_speed = vehicle.speed_tenths_kph;
+        }
     }
+    if (civic.active && civic.swap) civic_set_speed(target_speed, now_ms);
     const float display_rpm = gauge_filter_update(
         &rpm_filter, (float)target_rpm, now_ms, RPM_FILTER_MS);
     tach_set_rpm((uint16_t)lroundf(display_rpm));
@@ -589,13 +630,14 @@ static void drums_set(civic_drum_t *drums, size_t cells, uint64_t whole,
 /* Odometer in miles (or km), trip A in tenths, per the units setting. */
 static void civic_counters_update(void)
 {
-    const uint64_t unit_m = settings.units.distance_km ? 1000ULL : 1609ULL;
-    const uint64_t odo_m = odometer_get_meters();
-    drums_set(civic.odo, CIVIC_ODO_CELLS, odo_m / unit_m,
-              (float)(odo_m % unit_m) / (float)unit_m);
-    const uint64_t trip_tenths_m = odometer_get_trip_a_meters() * 10ULL;
-    drums_set(civic.trip, CIVIC_TRIP_CELLS, trip_tenths_m / unit_m,
-              (float)(trip_tenths_m % unit_m) / (float)unit_m);
+    /* In millimetres so a mile is exact (1609.344 m), as on the phone. */
+    const uint64_t unit_mm = settings.units.distance_km ? 1000000ULL : 1609344ULL;
+    const uint64_t odo_mm = odometer_get_meters() * 1000ULL;
+    drums_set(civic.odo, CIVIC_ODO_CELLS, odo_mm / unit_mm,
+              (float)(odo_mm % unit_mm) / (float)unit_mm);
+    const uint64_t trip_tenths_mm = odometer_get_trip_a_meters() * 10000ULL;
+    drums_set(civic.trip, CIVIC_TRIP_CELLS, trip_tenths_mm / unit_mm,
+              (float)(trip_tenths_mm % unit_mm) / (float)unit_mm);
 }
 
 static void civic_create(lv_obj_t *screen)
@@ -622,6 +664,7 @@ static void civic_create(lv_obj_t *screen)
                  CIVIC_EK_TRIP_X1, CIVIC_EK_TRIP_Y1, true);
     civic.trim_index = 0U;
     civic.trim = civic_ek_trim(0U);
+    civic.speed_shown = INT32_MIN;
 
     civic.shift_led = led_create(civic.layer, 0);
     lv_obj_align(civic.shift_led, LV_ALIGN_CENTER, 0, 236);
@@ -642,8 +685,9 @@ static void civic_try_load(void)
     const uint32_t now = uptime_ms();
     if (last_try_ms != 0U && now - last_try_ms < 2000U) return;
     last_try_ms = now;
-    civic.loaded = theme_service_load_rgb565(civic.trim->folder, "tach_800.rgb565",
-                                             800, 800, &civic.image) == ESP_OK;
+    civic.loaded = theme_service_load_rgb565(
+        civic.trim->folder, civic.swap ? CIVIC_EK_SPEEDO_CENTRE : CIVIC_EK_TACH_CENTRE,
+        800, 800, &civic.image) == ESP_OK;
     if (civic.loaded) lv_image_set_src(civic.face, &civic.image);
     lv_obj_set_hidden(civic.missing, civic.loaded);
 }

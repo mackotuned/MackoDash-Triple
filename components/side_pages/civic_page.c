@@ -11,8 +11,8 @@
 #include "side_pages_internal.h"
 #include "vehicle_data.h"
 
-/* Civic EK (SD theme): the left display is the trim's speedometer, the
- * right the fuel and temperature pod. Hubs are printed on the faces; the
+/* Civic EK (SD theme): the left display is the trim's speedometer (or, in
+ * the swapped layout, its tach), the right the fuel and temperature pod. Hubs are printed on the faces; the
  * needles are drawn over them with a short tail through the hub. Geometry
  * per trim is in civic_ek.h (degrees clockwise from 12). */
 
@@ -47,6 +47,7 @@ static const uint8_t *face_original; /* as loaded; the shown copy is boosted */
 static uint8_t *face_shown;
 
 static const civic_ek_trim_t *trim;
+static bool swap; /* the left display shows the tach */
 
 static void gauge_create(civic_gauge_t *gauge, float x, float y, float length,
                          float tail, float start_deg, float sweep_deg,
@@ -142,10 +143,19 @@ lv_obj_t *civic_page_create(cluster_display_target_t display)
     return page_screen;
 }
 
-void civic_page_set_trim(uint8_t index)
+void civic_page_set_layout(uint8_t index, bool swapped)
 {
     trim = civic_ek_trim(index);
-    if (speedo.created) {
+    swap = swapped;
+    if (speedo.created && swap) {
+        /* The tach face drawn at 480: its 800 px geometry scaled down. */
+        const float scale = 480.0f / 800.0f;
+        speedo.length = trim->tach_length * scale;
+        speedo.tail = trim->tach_tail * scale;
+        speedo.start_deg = trim->tach_start_deg;
+        speedo.sweep_deg = trim->tach_sweep_deg;
+        speedo.maximum = trim->rpm_max;
+    } else if (speedo.created) {
         speedo.length = trim->speedo_length;
         speedo.tail = trim->speedo_tail;
         speedo.start_deg = trim->speedo_start_deg;
@@ -155,11 +165,6 @@ void civic_page_set_trim(uint8_t index)
     gauge_restyle(&speedo);
     gauge_restyle(&fuel);
     gauge_restyle(&temp);
-}
-
-const char *civic_page_face_name(void)
-{
-    return speedo_display ? "speedo_480.rgb565" : "fueltemp_480.rgb565";
 }
 
 /* Shows the face with the current side-display boost applied. */
@@ -200,6 +205,11 @@ void civic_page_set_face(const uint8_t *pixels)
 void civic_page_update(const cluster_vehicle_fast_t *vehicle)
 {
     const uint32_t valid = vehicle->valid_channels;
+    if (speedo_display && swap) {
+        speedo.target = vehicle_data_channel_valid(valid, VEHICLE_DATA_RPM)
+            ? (float)vehicle->rpm : 0.0f;
+        return;
+    }
     if (speedo_display) {
         float mph = 0.0f;
         if (vehicle_data_channel_valid(valid, VEHICLE_DATA_SPEED)) {

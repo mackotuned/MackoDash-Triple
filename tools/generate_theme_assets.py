@@ -34,7 +34,10 @@ SD_THEMES = ROOT / "sd_themes"
 # ui-mockups/themes/civic_ek/<trim>/.
 CIVIC_EK_FILES = [("tach_800.png", "tach_800.rgb565", (800, 800)),
                   ("speedo_480.png", "speedo_480.rgb565", (480, 480)),
-                  ("fueltemp_480.png", "fueltemp_480.rgb565", (480, 480))]
+                  ("fueltemp_480.png", "fueltemp_480.rgb565", (480, 480)),
+                  # swapped layout: speedo on the centre, tach on the left
+                  ("speedo_800.png", "speedo_800.rgb565", (800, 800)),
+                  ("tach_480.png", "tach_480.rgb565", (480, 480))]
 CIVIC_EK_TRIMS = ("ex", "si", "type_r", "spoon")
 SD_THEME_FILES = {f"civic_ek_{trim}": CIVIC_EK_FILES for trim in CIVIC_EK_TRIMS}
 SD_THEME_SOURCES = {f"civic_ek_{trim}": THEMES / "civic_ek" / trim for trim in CIVIC_EK_TRIMS}

@@ -9,8 +9,8 @@
 extern "C" {
 #endif
 
-#define CLUSTER_SETTINGS_SCHEMA_VERSION 9U
-/* Oldest record that still loads: versions 6 to 8 are prefixes of the
+#define CLUSTER_SETTINGS_SCHEMA_VERSION 10U
+/* Oldest record that still loads: versions 6 to 9 are prefixes of the
  * current struct; their missing fields take defaults. */
 #define CLUSTER_SETTINGS_SCHEMA_PREVIOUS_VERSION 6U
 /* Pressure page layouts (cluster_pressure_style_t). */
@@ -114,6 +114,9 @@ typedef struct {
     bool popup_air;
     /* Added in schema 9: the Civic EK trim (cluster_civic_trim_t). */
     uint8_t civic_trim;
+    /* Added in schema 10: Civic EK with the speedo on the centre screen and
+     * the tach on the left (odometer, trip and logo move with the speedo). */
+    bool civic_swap;
 } cluster_screen_layout_settings_t;
 
 typedef enum {

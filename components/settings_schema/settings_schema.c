@@ -93,6 +93,7 @@ void cluster_settings_set_screen_defaults(cluster_settings_t *settings)
     layout->popup_climate = true;
     layout->popup_air = true;
     layout->civic_trim = CLUSTER_CIVIC_TRIM_EX;
+    layout->civic_swap = false;
 }
 
 static uint16_t clamp_u16(uint16_t value, uint16_t minimum, uint16_t maximum)

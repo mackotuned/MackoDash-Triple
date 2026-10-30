@@ -21,7 +21,10 @@ add them for checking.
 
 Usage: python make_civic_ek.py [trim ...]     (default: all trims)
 Outputs: ../<trim>/tach_800.png, speedo_480.png, fueltemp_480.png,
-         *_preview.png and layout.json
+         *_preview.png and layout.json; for the swapped layout (speedo on
+         the centre, tach on the left) also speedo_800.png and tach_480.png:
+         the same designs drawn at the other screen's size, the counters
+         moving to the speedo with the logo.
 """
 import json
 import math
@@ -33,6 +36,11 @@ import numpy as np
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 SS = 3
+# What the current render pass changes; empty for the normal layout. The
+# swapped pass draws a design at the other screen's size: "out" is the
+# output size, "ratio" design/out, "names" renames the files, "swap" moves
+# the counters from the tach to the speedo.
+RENDER = {}
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 FONT = os.path.join(HERE, "VarelaRound-Regular.ttf")
@@ -116,7 +124,7 @@ def texture(kind, S, seed):
         weave = 128 + (shade * 26 - 13) * glint
         return gray(weave + rnd.normal(0, 2.0, (S, S))).filter(ImageFilter.GaussianBlur(SS * 0.4))
     if kind == "woven":   # the Classic theme's fine woven grid
-        cell = 4 * SS
+        cell = int(round(4 * SS * RENDER.get("ratio", 1.0)))
         tile = Image.new("L", (cell * 2, cell * 2), 128)
         td = ImageDraw.Draw(tile)
         td.rectangle([0, 0, cell - 1, cell - 1], fill=146)
@@ -124,8 +132,8 @@ def texture(kind, S, seed):
         td.rectangle([cell, 0, 2 * cell - 1, cell - 1], fill=112)
         td.rectangle([0, cell, cell - 1, 2 * cell - 1], fill=112)
         for k in (0, cell):
-            td.line([(k, 0), (k, 2 * cell)], fill=96, width=max(1, SS // 2))
-            td.line([(0, k), (2 * cell, k)], fill=96, width=max(1, SS // 2))
+            td.line([(k, 0), (k, 2 * cell)], fill=96, width=max(1, int(SS // 2)))
+            td.line([(0, k), (2 * cell, k)], fill=96, width=max(1, int(SS // 2)))
         tile = tile.filter(ImageFilter.GaussianBlur(SS * 0.45))
         tex = Image.new("L", (S, S))
         for yy in range(0, S, tile.height):
@@ -141,7 +149,8 @@ class Face:
 
     def __init__(self, size, trim):
         self.size, self.t = size, trim
-        self.S = size * SS
+        self.out = RENDER.get("out", size)
+        self.S = int(round(size * SS))
         self.c = (self.S / 2, self.S / 2)
         self.img = self._face()
 
@@ -323,14 +332,38 @@ class Face:
     def save(self, folder, name):
         if self.t["texture"] != "woven":  # the Classic face has no glare
             self.lens_glare()
-        out = self.img.resize((self.size, self.size), Image.LANCZOS)
-        out.save(os.path.join(folder, name))
+        out = self.img.resize((self.out, self.out), Image.LANCZOS)
+        out.save(os.path.join(folder, out_name(name)))
         return out
+
+
+def out_name(name):
+    return RENDER.get("names", {}).get(name, name)
+
+
+def swapped():
+    return RENDER.get("swap", False)
+
+
+def tach_counters(f):
+    """Odometer above the hub, trip below, on the tach (normal layout)."""
+    if not swapped():
+        f.drum_window(ODO_BOX, 6, False)
+        f.drum_window(TRIP_BOX, 4, True)
+
+
+def speedo_counters(f):
+    """The same windows on the speedo when it is the centre screen; boxes
+    are in 800 px, the speedo is designed at 480."""
+    if swapped():
+        k = 480 / 800
+        f.drum_window(tuple(v * k for v in ODO_BOX), 6, False)
+        f.drum_window(tuple(v * k for v in TRIP_BOX), 4, True)
 
 
 def needle(img, c, length, tail, deg, width, color):
     """Tapered needle over the hub (preview only)."""
-    big = img.resize((img.width * SS, img.height * SS), Image.BICUBIC)
+    big = img.resize((int(img.width * SS), int(img.height * SS)), Image.BICUBIC)
     cc = (c[0] * SS, c[1] * SS)
     tip, back = polar(cc, length * SS, deg), polar(cc, -tail * SS, deg)
     side = width * SS / 2
@@ -396,8 +429,7 @@ def tachometer(t, folder, layout):
         deg = angle(n * 1000, top, TACH_SWEEP)
         f.numeral(str(n), numeral * 0.66, deg, (400, 400), 356, 18, t["ink"], 0.74 if n < 10 else 0.62)
     f.stamp(t["ink"], f.glyph("x1000r/min", 22 * 400 / 372, 0.95), (400, 236))
-    f.drum_window(ODO_BOX, 6, False)
-    f.drum_window(TRIP_BOX, 4, True)
+    tach_counters(f)
     for x in (296, 504):
         f.screw((x, 410), 8)
     f.hub((400, 400), 44)
@@ -410,10 +442,24 @@ def tachometer(t, folder, layout):
 
 
 def tach_preview(out, t, folder, top, sweep):
-    preview = drum_digits(out.copy(), ODO_BOX, "052724", False, 35, 0.5)
-    preview = drum_digits(preview, TRIP_BOX, "0127", True, 29, 0.5)
-    preview = needle(preview, (400, 400), 390, 80, angle(3000, top, sweep), 20, t["needle"])
-    preview.save(os.path.join(folder, "tach_800_preview.png"))
+    k = out.width / 800
+    preview = out.copy()
+    if not swapped():
+        preview = drum_digits(preview, ODO_BOX, "052724", False, 35, 0.5)
+        preview = drum_digits(preview, TRIP_BOX, "0127", True, 29, 0.5)
+    preview = needle(preview, (400 * k, 400 * k), 390 * k, 80 * k, angle(3000, top, sweep), 20 * k,
+                     t["needle"])
+    preview.save(os.path.join(folder, out_name("tach_800_preview.png")))
+
+
+def speedo_preview(out, t, folder, length, tail, deg, width):
+    k = out.width / 480
+    preview = out.copy()
+    if swapped():
+        preview = drum_digits(preview, ODO_BOX, "052724", False, 35, 0.5)
+        preview = drum_digits(preview, TRIP_BOX, "0127", True, 29, 0.5)
+    preview = needle(preview, (240 * k, 240 * k), length * k, tail * k, deg, width * k, t["needle"])
+    preview.save(os.path.join(folder, out_name("speedo_480_preview.png")))
 
 
 def speedometer(t, folder, layout):
@@ -433,7 +479,8 @@ def speedometer(t, folder, layout):
     for mph in range(0, top + 1, 20):
         f.numeral(str(mph), numeral * 0.66, angle(mph, top, SPEEDO_SWEEP), (240, 240), 210, 10, t["ink"],
                   0.74 if mph < 100 else 0.64)
-    f.text((240, 162), "MPH", 20, t["ink"])
+    f.text((240, 140 if swapped() else 162), "MPH", 20, t["ink"])
+    speedo_counters(f)
     if t.get("badge"):
         badge(f, t["badge"], (240, 392))
     for x in (172, 308):
@@ -442,8 +489,7 @@ def speedometer(t, folder, layout):
     out = f.save(folder, "speedo_480.png")
     layout["speedo"] = dict(center=[240, 240], sweep_deg=list(SPEEDO_SWEEP), range=[0, top],
                             needle_length=234, needle_tail=50)
-    needle(out, (240, 240), 234, 50, angle(45, top, SPEEDO_SWEEP), 13, t["needle"]).save(
-        os.path.join(folder, "speedo_480_preview.png"))
+    speedo_preview(out, t, folder, 234, 50, angle(45, top, SPEEDO_SWEEP), 13)
 
 
 def fuel_temp(t, folder, layout):
@@ -557,8 +603,7 @@ def classic_tach(t, folder, layout):
         f.numeral(str(n), 38 * k, deg(n), (400, 400), R - 34 * k, 22 * k,
                   t["red"] if n >= red_k else t["ink"], 0.74 if n < 10 else 0.6)
     f.stamp(t["ink"], f.glyph("x1000r/min", 22 * k, 0.95), (400, 230))
-    f.drum_window(ODO_BOX, 6, False)
-    f.drum_window(TRIP_BOX, 4, True)
+    tach_counters(f)
     for x in (296, 504):
         f.screw((x, 404), 7)
     f.hub((400, 400), 46)
@@ -626,14 +671,14 @@ def classic_speedo(t, folder, layout):
             f.tick(c, R, R - 14 * k, deg(v), 3.2 * k, t["ink"])
     for v in range(0, top + 1, 20):
         f.numeral(str(v), 34 * k, deg(v), (240, 240), R - 34 * k, 12 * k, t["ink"], 0.74 if v < 100 else 0.66)
-    f.stamp(t["ink"], f.glyph("mph", 26 * k, 0.95), (240, 240 + 120 * k))
+    f.stamp(t["ink"], f.glyph("mph", 26 * k, 0.95), (240, 142 if swapped() else 240 + 120 * k))
+    speedo_counters(f)
     badge(f, t["badge"], (240, 402))
     f.hub((240, 240), 30)
     out = f.save(folder, "speedo_480.png")
     layout["speedo"] = dict(center=[240, 240], sweep_deg=list(CLASSIC_SWEEP), range=[0, top],
                             needle_length=218, needle_tail=30)
-    needle(out, (240, 240), 218, 30, deg(45), 12, t["needle"]).save(
-        os.path.join(folder, "speedo_480_preview.png"))
+    speedo_preview(out, t, folder, 218, 30, deg(45), 12)
 
 
 def arc_text(f, txt, radius, center_deg, px, color, spacing=1.0):
@@ -692,8 +737,7 @@ def spoon_tach(t, folder, layout):
     for n in range(t["tach_max"] + 1):
         f.numeral(str(n), 38, deg(n * 1000), (400, 400), 352, 18, t["ink"], 0.74 if n < 10 else 0.62)
     arc_text(f, "x1000r/min SPOON SPORTS", 278, -6, 20, t["accent"], spacing=4.5)
-    f.drum_window(ODO_BOX, 6, False)
-    f.drum_window(TRIP_BOX, 4, True)
+    tach_counters(f)
     for x in (296, 504):
         f.screw((x, 404), 8)
     f.hub((400, 400), 44)
@@ -703,6 +747,27 @@ def spoon_tach(t, folder, layout):
                           odometer_box=list(ODO_BOX), odometer_cells=6,
                           trip_box=list(TRIP_BOX), trip_cells=4)
     tach_preview(out, t, folder, top, TACH_SWEEP)
+
+
+def build_swapped(t, folder):
+    """Speedo at 800 for the centre, tach at 480 for the left."""
+    global SS
+    tach_fn = {"classic": classic_tach, "spoon": spoon_tach}.get(t["style"], tachometer)
+    speedo_fn = classic_speedo if t["style"] == "classic" else speedometer
+    passes = (
+        (800, 480, tach_fn, {"tach_800.png": "tach_480.png",
+                             "tach_800_preview.png": "tach_480_preview.png"}),
+        (480, 800, speedo_fn, {"speedo_480.png": "speedo_800.png",
+                               "speedo_480_preview.png": "speedo_800_preview.png"}),
+    )
+    for design, out, draw, names in passes:
+        SS = 3 * out / design
+        RENDER.update(out=out, ratio=design / out, names=names, swap=True)
+        try:
+            draw(t, folder, {})
+        finally:
+            RENDER.clear()
+            SS = 3
 
 
 def build(key):
@@ -721,6 +786,7 @@ def build(key):
         tachometer(t, folder, layout)
         speedometer(t, folder, layout)
     fuel_temp(t, folder, layout)
+    build_swapped(t, folder)
     with open(os.path.join(folder, "layout.json"), "w") as handle:
         json.dump(layout, handle, indent=2)
     print("Civic EK", t["name"], "->", folder)

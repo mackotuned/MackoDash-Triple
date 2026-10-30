@@ -19,8 +19,8 @@ extern "C" {
 #define CLUSTER_AIR_RIDE_COMMAND_PAYLOAD_SIZE 6U
 #define CLUSTER_VEHICLE_FAST_PAYLOAD_VERSION 3U
 #define CLUSTER_VEHICLE_FAST_PAYLOAD_SIZE 42U
-#define CLUSTER_LEFT_SETTINGS_PAYLOAD_VERSION 7U
-#define CLUSTER_LEFT_SETTINGS_PAYLOAD_SIZE 60U
+#define CLUSTER_LEFT_SETTINGS_PAYLOAD_VERSION 8U
+#define CLUSTER_LEFT_SETTINGS_PAYLOAD_SIZE 61U
 #define CLUSTER_DATA_SLOT_COUNT 3U
 #define CLUSTER_GAUGE_SLOT_COUNT 6U
 #define CLUSTER_KNOB_COMMAND_PAYLOAD_VERSION 1U
@@ -237,6 +237,7 @@ typedef struct {
     uint8_t pressure_style; /* cluster_pressure_style_t */
     uint8_t side_boost;     /* 0-100: tone lift on the side displays */
     uint8_t civic_trim;     /* cluster_civic_trim_t, for the Civic EK theme */
+    bool civic_swap;        /* Civic EK: tach on the left, speedo on the centre */
 } cluster_left_settings_t;
 
 /* Synchronized start-up, driven by the P4: the sides stay dark until SHOW,

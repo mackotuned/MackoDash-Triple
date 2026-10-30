@@ -119,9 +119,12 @@ static atomic_uint_fast8_t wanted_brightness = ATOMIC_VAR_INIT(95U);
 #define CIVIC_TRIM_NONE 0xFFU
 static lv_obj_t *civic_screen;
 static bool civic_active;
-static uint8_t civic_trim = CIVIC_TRIM_NONE;
+/* The face this display needs: the trim, plus 0x10 when the left display
+ * shows the tach (swapped layout). */
+static uint8_t civic_face = CIVIC_TRIM_NONE;
 static atomic_bool civic_wanted = ATOMIC_VAR_INIT(false);
-static atomic_uint_fast8_t civic_trim_wanted = ATOMIC_VAR_INIT(0U);
+static atomic_uint_fast8_t civic_face_wanted = ATOMIC_VAR_INIT(0U);
+#define CIVIC_FACE_SWAPPED 0x10U
 static TaskHandle_t civic_loader;
 
 static void boot_cover_create(void);
@@ -444,14 +447,17 @@ static void civic_loader_task(void *argument)
     for (;;) {
         ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(CIVIC_RETRY_MS));
         const uint8_t wanted = (uint8_t)atomic_load_explicit(
-            &civic_trim_wanted, memory_order_acquire);
+            &civic_face_wanted, memory_order_acquire);
         if (!atomic_load_explicit(&civic_wanted, memory_order_acquire) ||
             wanted == loaded || !config->load_theme_file) {
             continue;
         }
-        uint8_t *face = config->load_theme_file(civic_ek_trim(wanted)->folder,
-                                                civic_page_face_name(),
-                                                CIVIC_FACE_BYTES);
+        uint8_t *face = config->load_theme_file(
+            civic_ek_trim(wanted & ~CIVIC_FACE_SWAPPED)->folder,
+            config->display != CLUSTER_DISPLAY_LEFT ? CIVIC_EK_FUEL_TEMP
+            : (wanted & CIVIC_FACE_SWAPPED)         ? CIVIC_EK_TACH_LEFT
+                                                    : CIVIC_EK_SPEEDO_LEFT,
+            CIVIC_FACE_BYTES);
         if (!face) continue; /* retried on the next timeout */
         if (side_display_lock(UPDATE_LOCK_TIMEOUT_MS) != ESP_OK) {
             heap_caps_free(face);
@@ -464,14 +470,17 @@ static void civic_loader_task(void *argument)
 }
 
 /* Shows the Civic EK gauge instead of the pages (or puts the pages back),
- * in the given trim; the loader task brings the trim's face. */
-static void set_civic_locked(bool active, uint8_t trim)
+ * in the given trim and layout; the loader task brings the face. */
+static void set_civic_locked(bool active, uint8_t trim, bool swapped)
 {
+    /* Only the left display changes face when the layout swaps. */
+    const bool left_tach = swapped && config->display == CLUSTER_DISPLAY_LEFT;
+    const uint8_t face = (uint8_t)(trim | (left_tach ? CIVIC_FACE_SWAPPED : 0U));
     atomic_store_explicit(&civic_wanted, active, memory_order_release);
-    atomic_store_explicit(&civic_trim_wanted, trim, memory_order_release);
-    if (trim != civic_trim) {
-        civic_trim = trim;
-        civic_page_set_trim(trim);
+    atomic_store_explicit(&civic_face_wanted, face, memory_order_release);
+    if (face != civic_face) {
+        civic_face = face;
+        civic_page_set_layout(trim, swapped);
     }
     if (active && !civic_loader) {
         xTaskCreate(civic_loader_task, "civic_face", 4096, NULL, 3,
@@ -516,7 +525,7 @@ void side_pages_apply_settings(const cluster_left_settings_t *settings)
         }
     }
     set_civic_locked(settings->theme == CLUSTER_THEME_CIVIC_EK,
-                     settings->civic_trim);
+                     settings->civic_trim, settings->civic_swap);
     pressure_page_apply_settings(settings);
     side_speedometer_set_graphite(graphite);
     side_speedometer_set_accent(settings->tach_rgb);

@@ -97,10 +97,9 @@ void pressure_page_set_sweep(float level);
 
 /* Speedometer on the left display, fuel and temperature on the right. */
 lv_obj_t *civic_page_create(cluster_display_target_t display);
-/* The face file this display loads from sd_themes/civic_ex/. */
-const char *civic_page_face_name(void);
-/* Switches gauge geometry and needle colour to a Civic EK trim. */
-void civic_page_set_trim(uint8_t trim);
+/* Switches gauge geometry and needle colour to a Civic EK trim, and the
+ * left display between speedo and tach (swapped layout). */
+void civic_page_set_layout(uint8_t trim, bool swapped);
 /* Shows a face (kept until the next one replaces it, then freed). */
 void civic_page_set_face(const uint8_t *pixels);
 /* Re-applies the side-display boost to the face after it changed. */

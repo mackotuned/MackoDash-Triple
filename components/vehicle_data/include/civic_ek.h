@@ -41,6 +41,15 @@ static inline const civic_ek_trim_t *civic_ek_trim(uint8_t trim)
     return &civic_ek_trims[trim < CIVIC_EK_TRIM_COUNT ? trim : 0U];
 }
 
+/* Faces, per trim folder. The swapped layout (speedo on the centre, tach on
+ * the left) draws the same designs at the other size: geometry scales by
+ * 800/480 for the speedo and 480/800 for the tach, about the screen centre. */
+#define CIVIC_EK_TACH_CENTRE "tach_800.rgb565"
+#define CIVIC_EK_SPEEDO_LEFT "speedo_480.rgb565"
+#define CIVIC_EK_SPEEDO_CENTRE "speedo_800.rgb565"
+#define CIVIC_EK_TACH_LEFT "tach_480.rgb565"
+#define CIVIC_EK_FUEL_TEMP "fueltemp_480.rgb565"
+
 /* The same on every trim. Fuel: F at 34, E at 146 degrees, right of its hub;
  * temperature: C at -146, H at -34, left of its hub. */
 #define CIVIC_EK_FUEL_X 62.0f
