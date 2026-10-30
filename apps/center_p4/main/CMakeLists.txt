@@ -1,6 +1,6 @@
 idf_component_register(
     SRCS "main.c" "air_link.c" "air_overlay.c" "center_display.c" "climate_overlay.c" "center_link.c"
-         "center_ui.c" "log_overlay.c" "ota_service.c" "settings_service.c"
+         "center_ui.c" "data_service.c" "ota_service.c" "settings_service.c"
          "theme_service.c"
          "simulation.c"
     INCLUDE_DIRS "."

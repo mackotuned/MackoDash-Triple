@@ -22,7 +22,7 @@
 #include "gauge_filter.h"
 #include "gauge_needle.h"
 #include "hondata_can.h"
-#include "log_overlay.h"
+#include "hondata_logger.h"
 #include "odometer.h"
 #include "settings_service.h"
 #include "simulation.h"
@@ -147,7 +147,6 @@ static lv_image_dsc_t boot_logo_image;
 static atomic_bool startup_sweep_started = ATOMIC_VAR_INIT(false);
 static atomic_bool startup_sweep_finished = ATOMIC_VAR_INIT(false);
 static atomic_bool settings_pending = ATOMIC_VAR_INIT(false);
-static atomic_bool log_view_open = ATOMIC_VAR_INIT(false);
 static atomic_bool air_view_open = ATOMIC_VAR_INIT(false);
 static atomic_bool climate_view_open = ATOMIC_VAR_INIT(false);
 
@@ -433,6 +432,48 @@ static const char *gear_text(const hondata_state_t *hondata,
     return digit;
 }
 
+/* ---- REC light: blinks at the bottom of the centre while a log records -- */
+
+#define REC_BLINK_MS 500
+static lv_obj_t *rec_badge;
+
+static void rec_badge_create(lv_obj_t *screen)
+{
+    rec_badge = lv_obj_create(screen);
+    lv_obj_remove_style_all(rec_badge);
+    lv_obj_set_size(rec_badge, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_color(rec_badge, lv_color_hex(0x000000), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(rec_badge, LV_OPA_60, LV_PART_MAIN);
+    lv_obj_set_style_radius(rec_badge, 16, LV_PART_MAIN);
+    lv_obj_set_style_pad_hor(rec_badge, 12, LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(rec_badge, 5, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(rec_badge, 8, LV_PART_MAIN);
+    lv_obj_set_flex_flow(rec_badge, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(rec_badge, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_t *dot = lv_obj_create(rec_badge);
+    lv_obj_remove_style_all(dot);
+    lv_obj_set_size(dot, 16, 16);
+    lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(dot, lv_color_hex(0xFF2638), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, LV_PART_MAIN);
+    center_ui_label_create(rec_badge, "REC", &lv_font_montserrat_24, 0xFFFFFF);
+    lv_obj_align(rec_badge, LV_ALIGN_BOTTOM_MID, 0, -34);
+    lv_obj_set_hidden(rec_badge, true);
+}
+
+/* Only changes the badge when it shows or hides, so it costs one small
+ * redraw a blink. */
+static void rec_badge_update(void)
+{
+    static bool shown;
+    const bool lit = hondata_logger_recording() &&
+                     (esp_timer_get_time() / 1000 / REC_BLINK_MS) % 2 == 0;
+    if (lit == shown) return;
+    shown = lit;
+    lv_obj_set_hidden(rec_badge, !lit);
+}
+
 static void status_update(lv_timer_t *timer)
 {
     (void)timer;
@@ -453,8 +494,7 @@ static void status_update(lv_timer_t *timer)
         atomic_load_explicit(&air_view_open, memory_order_acquire));
     climate_overlay_update(
         atomic_load_explicit(&climate_view_open, memory_order_acquire));
-    log_overlay_update(
-        atomic_load_explicit(&log_view_open, memory_order_acquire), &hondata);
+    rec_badge_update();
 
     char text[24];
     const uint64_t odometer_tenths_miles =
@@ -482,6 +522,9 @@ static void startup_sweep_complete(lv_anim_t *animation)
 {
     (void)animation;
     atomic_store_explicit(&startup_sweep_finished, true, memory_order_release);
+    /* The ready flag is set on the next refresh. An SD theme hides the
+     * built-in needle the sweep moves, so nothing else may redraw. */
+    lv_obj_invalidate(lv_screen_active());
 }
 
 static void start_sweep(void)
@@ -791,10 +834,11 @@ static void dial_create(lv_obj_t *screen)
     vtec_led = led_create(screen, -42);
     shift_led = led_create(screen, 42);
     civic_create(screen);
+    /* Above every tach face, under the pop-ups. */
+    rec_badge_create(screen);
 
     air_overlay_create(screen);
     climate_overlay_create(screen);
-    log_overlay_create(screen);
     apply_settings_locked();
 }
 
@@ -842,8 +886,6 @@ void center_display_settings_changed(const cluster_settings_t *changed,
 
 void center_display_show_view(cluster_display_view_t view)
 {
-    atomic_store_explicit(&log_view_open, view == CLUSTER_VIEW_LOGS,
-                          memory_order_release);
     atomic_store_explicit(&air_view_open, view == CLUSTER_VIEW_AIR_RIDE,
                           memory_order_release);
     atomic_store_explicit(&climate_view_open, view == CLUSTER_VIEW_CLIMATE,

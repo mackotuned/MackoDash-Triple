@@ -1,7 +1,10 @@
+#include <string.h>
+
 #include "air_link.h"
 #include "bsp/esp-bsp.h"
 #include "center_display.h"
 #include "center_link.h"
+#include "data_service.h"
 #include "cluster_board_config.h"
 #include "cluster_ota.h"
 #include "cluster_protocol.h"
@@ -69,14 +72,27 @@ static void start_logging(void)
                  esp_err_to_name(error));
         return;
     }
+    /* Auto record starts logs once the car runs (data_service). */
     ESP_LOGI(TAG, "Hondata logs will be stored on the onboard SD card");
-    cluster_settings_t settings;
-    settings_service_get(&settings);
-    if (settings.logging.auto_record) {
-        ESP_ERROR_CHECK_WITHOUT_ABORT(hondata_logger_set_recording(
-            true, (uint8_t)settings.logging.log_name,
-            (uint32_t)(esp_timer_get_time() / 1000)));
-    }
+}
+
+/* The simulation logs too, so logs can be tried without the car. */
+static void simulated_hondata(const vehicle_fast_state_t *vehicle,
+                              hondata_state_t *hondata)
+{
+    memset(hondata, 0, sizeof(*hondata));
+    hondata->received_frame_mask = 1U;
+    hondata->rpm = vehicle->rpm;
+    hondata->speed_tenths_kph = vehicle->speed_tenths_kph;
+    hondata->battery_mv = vehicle->battery_mv;
+    hondata->intake_temp_tenths_c = vehicle->intake_tenths_c;
+    hondata->coolant_temp_tenths_c = vehicle->coolant_tenths_c;
+    hondata->throttle_tenths_percent = vehicle->throttle_tenths_percent;
+    hondata->map_gauge_tenths_kpa = vehicle->boost_tenths_kpa;
+    hondata->ignition_angle_deg = vehicle->ignition_deg;
+    hondata->afr_thousandths = vehicle->afr_thousandths;
+    hondata->knock_count = vehicle->knock_count;
+    hondata->ethanol_content_tenths_percent = vehicle->ethanol_tenths_percent;
 }
 
 static cluster_vehicle_fast_t to_wireless(const vehicle_fast_state_t *vehicle,
@@ -148,7 +164,6 @@ void app_main(void)
         hondata_can_get_vehicle_fast(&vehicle);
         hondata_can_get_state(&hondata);
         hondata_can_get_diagnostics(&diagnostics);
-        hondata_logger_sample(&hondata, now_ms);
 
         cluster_settings_t settings;
         settings_service_get(&settings);
@@ -166,12 +181,23 @@ void app_main(void)
         }
 
         const bool simulation_enabled = settings_service_simulation_enabled();
-        if (simulation_enabled) simulation_fill_vehicle(&vehicle, now_ms);
+        if (simulation_enabled) {
+            simulation_fill_vehicle(&vehicle, now_ms);
+            hondata_state_t simulated;
+            simulated_hondata(&vehicle, &simulated);
+            hondata_logger_sample(&simulated, now_ms);
+        } else {
+            hondata_logger_sample(&hondata, now_ms);
+        }
         if (now_ms - last_vehicle_fast_ms >= VEHICLE_FAST_PERIOD_MS) {
             last_vehicle_fast_ms = now_ms;
             const cluster_vehicle_fast_t wireless = to_wireless(
                 &vehicle, simulation_enabled || diagnostics.live_data);
             center_link_send_vehicle(&wireless);
+            data_service_update(&wireless,
+                                diagnostics.live_data ? hondata.gear : 0U,
+                                diagnostics.live_data && !simulation_enabled,
+                                now_ms);
         }
         center_link_boot_tick();
         if (now_ms - last_status_ms >= STATUS_PERIOD_MS) {

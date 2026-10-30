@@ -11,6 +11,7 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "data_service.h"
 #include "hondata_logger.h"
 #include "settings_service.h"
 
@@ -55,19 +56,13 @@ static bool climate_target_owned;
 static cluster_climate_state_t climate_reported;
 static int64_t climate_reported_us;
 
-static uint32_t uptime_ms(void)
-{
-    return (uint32_t)(esp_timer_get_time() / 1000);
-}
-
 static bool display_mode_supported(cluster_display_target_t target,
                                    cluster_display_view_t view)
 {
     switch (target) {
     case CLUSTER_DISPLAY_CENTER:
         return view == CLUSTER_VIEW_TACHOMETER ||
-               view == CLUSTER_VIEW_AIR_RIDE || view == CLUSTER_VIEW_LOGS ||
-               view == CLUSTER_VIEW_CLIMATE;
+               view == CLUSTER_VIEW_AIR_RIDE || view == CLUSTER_VIEW_CLIMATE;
     case CLUSTER_DISPLAY_LEFT:
     case CLUSTER_DISPLAY_RIGHT:
         return cluster_settings_side_view_valid((uint8_t)view);
@@ -294,9 +289,6 @@ static esp_err_t send_logging_status(void)
  * command; confirm or cancel releases the valves. */
 static void handle_air_adjustment(const cluster_knob_command_t *command)
 {
-    if (display_views[CLUSTER_DISPLAY_CENTER] == CLUSTER_VIEW_LOGS) {
-        display_views[CLUSTER_DISPLAY_CENTER] = CLUSTER_VIEW_TACHOMETER;
-    }
     set_knob_air_view(true);
     air_link_set_target(command->target);
     if ((command->flags & (CLUSTER_KNOB_COMMAND_CANCEL |
@@ -343,22 +335,8 @@ static void handle_knob_command(const cluster_frame_view_t *view)
         break;
     case CLUSTER_KNOB_RECORD_SET:
         if (command.target == 0U && confirmed && boolean_value) {
-            cluster_settings_t settings;
-            settings_service_get(&settings);
-            ESP_ERROR_CHECK_WITHOUT_ABORT(hondata_logger_set_recording(
-                command.value != 0, (uint8_t)settings.logging.log_name,
-                uptime_ms()));
+            ESP_ERROR_CHECK_WITHOUT_ABORT(data_service_record(command.value != 0));
             ESP_ERROR_CHECK_WITHOUT_ABORT(send_logging_status());
-            return;
-        }
-        break;
-    case CLUSTER_KNOB_LOGS_OPEN:
-        if (command.target < CLUSTER_DISPLAY_COUNT && confirmed) {
-            if (apply_display_mode((cluster_display_target_t)command.target,
-                                   CLUSTER_VIEW_LOGS) != ESP_OK) {
-                ESP_LOGW(TAG, "Logs view is unavailable on display %u",
-                         (unsigned)command.target);
-            }
             return;
         }
         break;

@@ -96,6 +96,13 @@ void cluster_settings_set_screen_defaults(cluster_settings_t *settings)
     layout->civic_swap = false;
 }
 
+void cluster_settings_set_auto_record_defaults(cluster_settings_t *settings)
+{
+    settings->auto_record.start_rpm = 3000U;
+    settings->auto_record.start_kph = 0U;
+    settings->auto_record.stop_seconds = 60U;
+}
+
 static uint16_t clamp_u16(uint16_t value, uint16_t minimum, uint16_t maximum)
 {
     if (value < minimum) return minimum;
@@ -149,6 +156,7 @@ void cluster_settings_set_defaults(cluster_settings_t *settings)
     settings->screen_layout.right_battery_enabled = true;
     cluster_settings_set_layout_defaults(settings);
     cluster_settings_set_screen_defaults(settings);
+    cluster_settings_set_auto_record_defaults(settings);
 }
 
 bool cluster_settings_validate(cluster_settings_t *settings)
@@ -251,6 +259,12 @@ bool cluster_settings_validate(cluster_settings_t *settings)
         settings->logging.log_name = CLUSTER_LOG_GENERAL;
         unchanged = false;
     }
+    cluster_auto_record_settings_t *auto_record = &settings->auto_record;
+    const cluster_auto_record_settings_t auto_before = *auto_record;
+    auto_record->start_rpm = clamp_u16(auto_record->start_rpm, 500U, 11000U);
+    if (auto_record->start_kph > 250U) auto_record->start_kph = 250U;
+    if (auto_record->stop_seconds < 10U) auto_record->stop_seconds = 10U;
+    unchanged &= memcmp(&auto_before, auto_record, sizeof(auto_before)) == 0;
     cluster_screen_layout_settings_t *layout = &settings->screen_layout;
     if (layout->pressure_style >= CLUSTER_SETTINGS_PRESSURE_STYLE_COUNT) {
         layout->pressure_style = 0U;

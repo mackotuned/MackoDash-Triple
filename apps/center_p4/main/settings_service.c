@@ -7,6 +7,7 @@
 
 #include "cJSON.h"
 #include "cluster_secrets.h"
+#include "data_service.h"
 #include "dns_server.h"
 #include "esp_check.h"
 #include "esp_event.h"
@@ -158,6 +159,9 @@ static bool record_load(const uint8_t *blob, size_t size,
     } else if (header.schema_version < 10U) {
         settings->screen_layout.civic_swap = false;
     }
+    if (header.schema_version < 11U) {
+        cluster_settings_set_auto_record_defaults(settings);
+    }
     *version = header.schema_version;
     return true;
 }
@@ -293,6 +297,10 @@ static cJSON *settings_to_json(const cluster_settings_t *settings)
     cJSON *logging = cJSON_AddObjectToObject(root, "logging");
     cJSON_AddBoolToObject(logging, "autoRecord", settings->logging.auto_record);
     cJSON_AddNumberToObject(logging, "logName", settings->logging.log_name);
+    cJSON_AddNumberToObject(logging, "autoStartRpm", settings->auto_record.start_rpm);
+    cJSON_AddNumberToObject(logging, "autoStartKph", settings->auto_record.start_kph);
+    cJSON_AddNumberToObject(logging, "autoStopSeconds",
+                            settings->auto_record.stop_seconds);
 
     cJSON *screen_layout = cJSON_AddObjectToObject(root, "screenLayout");
     JSON_ADD_ARRAY(screen_layout, "leftValueChannels",
@@ -402,6 +410,9 @@ static bool apply_patch(cluster_settings_t *settings, const char *key,
     SET_U16(settings->air_ride.compressor_off_psi, "airRide.compressorOffPsi");
     SET_BOOL(settings->logging.auto_record, "logging.autoRecord");
     SET_U8(settings->logging.log_name, "logging.logName");
+    SET_U16(settings->auto_record.start_rpm, "logging.autoStartRpm");
+    SET_U8(settings->auto_record.start_kph, "logging.autoStartKph");
+    SET_U8(settings->auto_record.stop_seconds, "logging.autoStopSeconds");
 
     size_t index;
     uint32_t number;
@@ -965,7 +976,7 @@ static esp_err_t start_http(void)
 {
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.stack_size = 8192;
-    config.max_uri_handlers = 24;  /* 14 here, 6 OTA and diagnostics, 2 theme */
+    config.max_uri_handlers = 28;  /* 14 here, 6 OTA and diagnostics, 2 theme, 4 data */
     /* httpd needs max_open_sockets + 3 LWIP sockets, and the DNS server and
      * cluster UDP link hold more. With the default CONFIG_LWIP_MAX_SOCKETS=10,
      * the stock value (7) leaves accept() failing under load. 5 fits; with
@@ -1002,6 +1013,8 @@ static esp_err_t start_http(void)
         TAG, "register portal redirect");
     ESP_RETURN_ON_ERROR(theme_service_register(http_server), TAG,
                         "register theme service");
+    ESP_RETURN_ON_ERROR(data_service_register(http_server), TAG,
+                        "register data service");
     return ota_service_register(http_server);
 }
 

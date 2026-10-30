@@ -9,8 +9,8 @@
 extern "C" {
 #endif
 
-#define CLUSTER_SETTINGS_SCHEMA_VERSION 10U
-/* Oldest record that still loads: versions 6 to 9 are prefixes of the
+#define CLUSTER_SETTINGS_SCHEMA_VERSION 11U
+/* Oldest record that still loads: versions 6 to 10 are prefixes of the
  * current struct; their missing fields take defaults. */
 #define CLUSTER_SETTINGS_SCHEMA_PREVIOUS_VERSION 6U
 /* Pressure page layouts (cluster_pressure_style_t). */
@@ -175,6 +175,15 @@ typedef struct {
     cluster_log_name_t log_name;
 } cluster_logging_settings_t;
 
+/* Added in schema 11. With auto record on, a log starts at start_rpm or
+ * start_kph (0 = speed never starts one) and stops once the car has idled
+ * or parked for stop_seconds. */
+typedef struct {
+    uint16_t start_rpm;
+    uint8_t start_kph;
+    uint8_t stop_seconds;
+} cluster_auto_record_settings_t;
+
 typedef struct {
     uint16_t schema_version;
     uint16_t revision;
@@ -187,6 +196,7 @@ typedef struct {
     cluster_air_ride_settings_t air_ride;
     cluster_logging_settings_t logging;
     cluster_screen_layout_settings_t screen_layout;
+    cluster_auto_record_settings_t auto_record;
 } cluster_settings_t;
 
 void cluster_settings_set_defaults(cluster_settings_t *settings);
@@ -197,6 +207,8 @@ void cluster_settings_set_layout_defaults(cluster_settings_t *settings);
 void cluster_settings_set_screen_defaults(cluster_settings_t *settings);
 /* Side displays show speedometer, data, gauges, peaks, timer or pressure. */
 bool cluster_settings_side_view_valid(uint8_t view);
+/* Defaults for the schema 11 auto-record triggers only. */
+void cluster_settings_set_auto_record_defaults(cluster_settings_t *settings);
 bool cluster_settings_validate(cluster_settings_t *settings);
 
 #ifdef __cplusplus

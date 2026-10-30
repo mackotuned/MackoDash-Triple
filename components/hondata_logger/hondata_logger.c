@@ -2,9 +2,12 @@
 
 #include <dirent.h>
 #include <errno.h>
+#include <inttypes.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 
 #include "esp_check.h"
 #include "esp_log.h"
@@ -13,6 +16,9 @@
 
 #define LOGGER_MAX_SESSIONS 32U
 #define LOGGER_SYNC_PERIOD_MS 1000U
+#define LOGGER_INFO_PERIOD_MS 15000U
+/* Before this the clock has not been set from a phone (2023-11-14). */
+#define LOGGER_CLOCK_SET_EPOCH 1700000000LL
 #define LOGGER_FILE_VERSION 1U
 #define LOGGER_RECORD_VERSION 1U
 
@@ -26,6 +32,20 @@ static uint32_t latest_uptime_ms;
 static uint32_t last_sample_ms;
 static uint32_t last_sync_ms;
 static bool latest_valid;
+static atomic_bool recording_flag;
+static uint32_t last_info_ms;
+static uint32_t start_epoch;
+static uint8_t active_log_name;
+static uint32_t marks[HONDATA_LOGGER_MAX_MARKS];
+
+/* Session peaks for the .inf file. */
+static struct {
+    uint16_t rpm;
+    uint16_t speed_tenths_kph;
+    int16_t map_tenths_kpa;
+    int16_t coolant_tenths_c;
+    uint16_t knock;
+} peaks;
 
 typedef struct __attribute__((packed)) {
     uint8_t magic[4];
@@ -91,6 +111,45 @@ static void session_path(char *path, size_t capacity, uint16_t session_index)
              (unsigned)session_index);
 }
 
+static void info_path(char *path, size_t capacity, uint16_t session_index)
+{
+    snprintf(path, capacity, "%s/log%04u.inf", logger_base_path,
+             (unsigned)session_index);
+}
+
+static uint32_t clock_epoch(void)
+{
+    const time_t now = time(NULL);
+    return now >= LOGGER_CLOCK_SET_EPOCH ? (uint32_t)now : 0U;
+}
+
+/* Rewrites the session's .inf; the clock may have been set since the
+ * start, so a missing start time is worked out from the length. */
+static void write_info_locked(uint32_t uptime_ms)
+{
+    const uint32_t elapsed = uptime_ms - logger_status.start_uptime_ms;
+    uint32_t start = start_epoch;
+    const uint32_t now = clock_epoch();
+    if (start == 0U && now != 0U) start = now - elapsed / 1000U;
+    char path[96];
+    info_path(path, sizeof(path), logger_status.session_index);
+    FILE *file = fopen(path, "w");
+    if (!file) return;
+    fprintf(file,
+            "{\"start\":%" PRIu32 ",\"ms\":%" PRIu32 ",\"records\":%" PRIu32
+            ",\"name\":%u,\"rpm\":%u,\"kph\":%u,\"map\":%d,\"ect\":%d"
+            ",\"knock\":%u,\"marks\":[",
+            start, elapsed, logger_status.record_count,
+            (unsigned)active_log_name, (unsigned)peaks.rpm,
+            (unsigned)peaks.speed_tenths_kph, (int)peaks.map_tenths_kpa,
+            (int)peaks.coolant_tenths_c, (unsigned)peaks.knock);
+    for (uint8_t index = 0; index < logger_status.mark_count; ++index) {
+        fprintf(file, "%s%" PRIu32, index ? "," : "", marks[index]);
+    }
+    fputs("]}", file);
+    fclose(file);
+}
+
 static uint16_t next_session_index(void)
 {
     uint16_t highest = 0U;
@@ -118,6 +177,8 @@ static void remove_expired_session(uint16_t new_index)
     if (remove(path) != 0) {
         ESP_LOGW(TAG, "Unable to remove expired session %s", path);
     }
+    info_path(path, sizeof(path), (uint16_t)(new_index - LOGGER_MAX_SESSIONS));
+    remove(path);
 }
 
 esp_err_t hondata_logger_init(const char *sd_mount_path)
@@ -163,6 +224,8 @@ esp_err_t hondata_logger_set_recording(bool recording, uint8_t log_name,
 
     if (!recording) {
         logger_status.recording = false;
+        atomic_store(&recording_flag, false);
+        write_info_locked(uptime_ms);
         if (active_file) {
             fflush(active_file);
             fclose(active_file);
@@ -194,6 +257,7 @@ esp_err_t hondata_logger_set_recording(bool recording, uint8_t log_name,
         .record_size = sizeof(log_record_t),
         .session_index = session_index,
         .start_uptime_ms = uptime_ms,
+        .reserved = clock_epoch(),
     };
     header.crc32 = crc32_bytes(&header, offsetof(log_file_header_t, crc32));
     if (fwrite(&header, sizeof(header), 1U, active_file) != 1U ||
@@ -209,8 +273,18 @@ esp_err_t hondata_logger_set_recording(bool recording, uint8_t log_name,
     logger_status.record_count = 0U;
     logger_status.dropped_count = 0U;
     logger_status.session_index = session_index;
+    logger_status.start_uptime_ms = uptime_ms;
+    logger_status.mark_count = 0U;
+    start_epoch = header.reserved;
+    active_log_name = log_name;
+    memset(&peaks, 0, sizeof(peaks));
+    peaks.map_tenths_kpa = INT16_MIN;
+    peaks.coolant_tenths_c = INT16_MIN;
+    atomic_store(&recording_flag, true);
+    write_info_locked(uptime_ms);
     last_sample_ms = uptime_ms - HONDATA_LOGGER_SAMPLE_PERIOD_MS;
     last_sync_ms = uptime_ms;
+    last_info_ms = uptime_ms;
     xSemaphoreGive(logger_mutex);
     ESP_LOGI(TAG, "Recording session %u to %s", (unsigned)session_index,
              path);
@@ -268,6 +342,17 @@ void hondata_logger_sample(const hondata_state_t *state, uint32_t uptime_ms)
         ESP_LOGE(TAG, "Log write failed");
     } else {
         ++logger_status.record_count;
+        if (state->rpm > peaks.rpm) peaks.rpm = state->rpm;
+        if (state->speed_tenths_kph > peaks.speed_tenths_kph) {
+            peaks.speed_tenths_kph = state->speed_tenths_kph;
+        }
+        if (state->map_gauge_tenths_kpa > peaks.map_tenths_kpa) {
+            peaks.map_tenths_kpa = state->map_gauge_tenths_kpa;
+        }
+        if (state->coolant_temp_tenths_c > peaks.coolant_tenths_c) {
+            peaks.coolant_tenths_c = state->coolant_temp_tenths_c;
+        }
+        if (state->knock_count > peaks.knock) peaks.knock = state->knock_count;
         latest_state = *state;
         latest_uptime_ms = uptime_ms;
         latest_valid = true;
@@ -279,7 +364,39 @@ void hondata_logger_sample(const hondata_state_t *state, uint32_t uptime_ms)
             ESP_LOGE(TAG, "Log sync failed");
         }
     }
+    if ((uint32_t)(uptime_ms - last_info_ms) >= LOGGER_INFO_PERIOD_MS) {
+        last_info_ms = uptime_ms;
+        write_info_locked(uptime_ms);
+    }
     xSemaphoreGive(logger_mutex);
+}
+
+bool hondata_logger_recording(void)
+{
+    return atomic_load(&recording_flag);
+}
+
+esp_err_t hondata_logger_mark(uint32_t uptime_ms)
+{
+    if (!logger_mutex) return ESP_ERR_INVALID_STATE;
+    xSemaphoreTake(logger_mutex, portMAX_DELAY);
+    esp_err_t error = ESP_ERR_INVALID_STATE;
+    if (logger_status.recording) {
+        error = ESP_ERR_NO_MEM;
+        if (logger_status.mark_count < HONDATA_LOGGER_MAX_MARKS) {
+            marks[logger_status.mark_count++] =
+                uptime_ms - logger_status.start_uptime_ms;
+            write_info_locked(uptime_ms);
+            error = ESP_OK;
+        }
+    }
+    xSemaphoreGive(logger_mutex);
+    return error;
+}
+
+const char *hondata_logger_directory(void)
+{
+    return logger_status.mounted ? logger_base_path : NULL;
 }
 
 void hondata_logger_get_status(hondata_logger_status_t *status)

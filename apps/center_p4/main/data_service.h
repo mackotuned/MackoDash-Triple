@@ -1,0 +1,26 @@
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "cluster_protocol.h"
+#include "esp_err.h"
+#include "esp_http_server.h"
+
+/* The app's Data tab: live values, the SD logs and recording.
+ *   GET  /api/live          latest values and recording state
+ *   GET  /api/logs          the sessions on the card, with their .inf
+ *   GET  /api/logs/file?n=N one session's .bin (not the one recording)
+ *   POST /api/logs          {"action":"start"|"stop"|"mark"},
+ *                           {"action":"delete","n":N} or
+ *                           {"action":"clock","epoch":<Unix seconds>} */
+#define DATA_SERVICE_URI_COUNT 4
+esp_err_t data_service_register(httpd_handle_t server);
+
+/* From the main loop with what goes to the side screens. live is true for
+ * real Hondata data only (not the simulation): auto record follows it. */
+void data_service_update(const cluster_vehicle_fast_t *vehicle, uint8_t gear,
+                         bool live, uint32_t uptime_ms);
+
+/* Starts or stops a log by hand (app or knob). */
+esp_err_t data_service_record(bool recording);
