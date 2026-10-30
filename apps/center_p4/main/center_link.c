@@ -380,6 +380,18 @@ static void handle_knob_command(const cluster_frame_view_t *view)
             return;
         }
         break;
+    case CLUSTER_KNOB_THEME_SET:
+        if (command.target == 0U && command.value >= 0 &&
+            command.value < CLUSTER_KNOB_THEME_STOP_COUNT) {
+            const int stop = (int)command.value;
+            const bool civic = stop >= CLUSTER_KNOB_THEME_STOP_CIVIC_EK;
+            ESP_ERROR_CHECK_WITHOUT_ABORT(settings_service_set_theme(
+                civic ? CLUSTER_THEME_CIVIC_EK : (uint8_t)stop,
+                civic ? (uint8_t)(stop - CLUSTER_KNOB_THEME_STOP_CIVIC_EK) : 0U,
+                confirmed));
+            return;
+        }
+        break;
     case CLUSTER_KNOB_AIR_VIEW_SET:
         if (command.target == 0U && confirmed && boolean_value) {
             set_knob_air_view(command.value != 0);

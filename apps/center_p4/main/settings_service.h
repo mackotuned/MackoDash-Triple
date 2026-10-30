@@ -63,6 +63,11 @@ void settings_service_set_dash_handler(settings_dash_event_cb_t callback);
 esp_err_t settings_service_set_side_view(cluster_display_target_t display,
                                          uint8_t view);
 
+/* Sets the theme, and the Civic EK trim when the theme is Civic EK; the
+ * knob previews themes without saving (persist false) and saves on press. */
+esp_err_t settings_service_set_theme(uint8_t theme, uint8_t civic_trim,
+                                     bool persist);
+
 /* Backs /api/climate/state and /api/climate/command for the phone UI. */
 void settings_service_set_climate_handlers(
     settings_climate_state_cb_t state_callback,

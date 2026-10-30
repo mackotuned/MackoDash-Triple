@@ -54,7 +54,6 @@
 #define RGB565(red, green, blue) \
     ((uint16_t)((((red) & 0xf8) << 8) | (((green) & 0xfc) << 3) | ((blue) >> 3)))
 
-/* Every page bitmap exists in both themes: name.bin and graphite_name.bin. */
 /* Page bitmaps are zlib-compressed RGB565, in both themes:
  * name.z and graphite_name.z. */
 #define ASSET(name) \
@@ -70,18 +69,10 @@
     {{asset_##name##_start, asset_##name##_end}, \
      {graphite_asset_##name##_start, graphite_asset_##name##_end}}
 
-ASSET(main_0_screen); ASSET(main_1_rec); ASSET(main_2_air);
-ASSET(main_3_climate); ASSET(main_4_logs); ASSET(main_5_bright);
-ASSET(screen_target_0_left); ASSET(screen_target_1_center);
-ASSET(screen_target_2_right); ASSET(screen_target_3_back);
-/* Center display picker. */
-ASSET(screen_source_0_tach); ASSET(screen_source_1_air);
-ASSET(screen_source_2_logs); ASSET(screen_source_3_back);
-/* Side display picker, in swipe order. */
-ASSET(screen_source_0_data); ASSET(screen_source_1_gauges);
-ASSET(screen_source_2_peaks); ASSET(screen_source_3_timer);
-ASSET(screen_source_4_speedo); ASSET(screen_source_5_air);
-ASSET(screen_source_6_climate); ASSET(screen_source_7_back);
+ASSET(main_0_themes); ASSET(main_1_rec); ASSET(main_2_air);
+ASSET(main_3_climate); ASSET(main_4_bright);
+ASSET(theme_0_classic); ASSET(theme_1_graphite); ASSET(theme_2_ek_ex);
+ASSET(theme_3_ek_si); ASSET(theme_4_ek_type_r); ASSET(theme_5_ek_spoon);
 ASSET(rec_idle); ASSET(rec_active);
 ASSET(air_0_all); ASSET(air_1_front); ASSET(air_2_rear); ASSET(air_3_fl);
 ASSET(air_4_fr); ASSET(air_5_rl); ASSET(air_6_rr); ASSET(air_7_back);
@@ -92,8 +83,7 @@ ASSET(climate_0_fan); ASSET(climate_1_temp); ASSET(climate_2_mode);
 ASSET(climate_3_back); ASSET(adjust_fan); ASSET(adjust_temp);
 ASSET(mode_0_face); ASSET(mode_1_bilevel); ASSET(mode_2_feet);
 ASSET(mode_3_feetdef); ASSET(mode_4_defrost); ASSET(mode_5_back);
-ASSET(logs_0_left); ASSET(logs_1_center); ASSET(logs_2_right);
-ASSET(logs_3_back); ASSET(adjust_bright);
+ASSET(adjust_bright);
 
 typedef struct {
     const uint8_t *start;
@@ -103,8 +93,7 @@ typedef asset_t themed_asset_t[CLUSTER_THEME_BUILTIN_COUNT];
 
 typedef enum {
     PAGE_MAIN,
-    PAGE_SCREEN_TARGET,
-    PAGE_SCREEN_SOURCE,
+    PAGE_THEME,
     PAGE_RECORD,
     PAGE_AIR,
     PAGE_AIR_ADJUST,
@@ -112,14 +101,12 @@ typedef enum {
     PAGE_FAN_ADJUST,
     PAGE_TEMP_ADJUST,
     PAGE_MODE,
-    PAGE_LOGS,
     PAGE_BRIGHT_ADJUST,
 } page_t;
 
 typedef struct {
     page_t page;
     int selection;
-    int screen_target;
     int adjust_target;
     int value;
     int old_value;
@@ -136,6 +123,7 @@ typedef struct {
     uint16_t air_psi[4];
     uint16_t air_last[7];
     uint8_t theme;
+    uint8_t civic_trim;
 } knob_state_t;
 
 typedef struct {
@@ -153,43 +141,18 @@ static const segment_t RING20[20] = {
     {297.2f,308.3f},{310.3f,321.4f},{323.4f,334.5f},{336.5f,347.6f},
     {349.6f,360.7f},{362.7f,373.8f},{375.8f,386.9f},{388.9f,400.0f},
 };
-static const themed_asset_t MAIN_ASSETS[6] = {
-    THEMED(main_0_screen), THEMED(main_1_rec), THEMED(main_2_air),
-    THEMED(main_3_climate), THEMED(main_4_logs), THEMED(main_5_bright),
+#define MAIN_COUNT 5
+static const themed_asset_t MAIN_ASSETS[MAIN_COUNT] = {
+    THEMED(main_0_themes), THEMED(main_1_rec), THEMED(main_2_air),
+    THEMED(main_3_climate), THEMED(main_4_bright),
 };
-static const themed_asset_t SCREEN_TARGET_ASSETS[4] = {
-    THEMED(screen_target_0_left), THEMED(screen_target_1_center),
-    THEMED(screen_target_2_right), THEMED(screen_target_3_back),
+static const page_t MAIN_PAGES[MAIN_COUNT] = {
+    PAGE_THEME, PAGE_RECORD, PAGE_AIR, PAGE_CLIMATE, PAGE_BRIGHT_ADJUST,
 };
-/* "Show on screen" menus: the views each display offers, then BACK. */
-#define SCREEN_SOURCE_MAX_VIEWS 7
-typedef struct {
-    int view_count;
-    cluster_display_view_t views[SCREEN_SOURCE_MAX_VIEWS];
-    themed_asset_t assets[SCREEN_SOURCE_MAX_VIEWS + 1];
-} screen_source_menu_t;
-
-/* Same order as swiping on the side displays. */
-#define SIDE_SOURCE_MENU {                                                  \
-    .view_count = 7,                                                        \
-    .views = {CLUSTER_VIEW_DATA, CLUSTER_VIEW_GAUGES, CLUSTER_VIEW_PEAKS,   \
-              CLUSTER_VIEW_TIMER, CLUSTER_VIEW_SPEEDOMETER,                 \
-              CLUSTER_VIEW_AIR_RIDE, CLUSTER_VIEW_CLIMATE},                 \
-    .assets = {THEMED(screen_source_0_data), THEMED(screen_source_1_gauges), \
-               THEMED(screen_source_2_peaks), THEMED(screen_source_3_timer), \
-               THEMED(screen_source_4_speedo), THEMED(screen_source_5_air),  \
-               THEMED(screen_source_6_climate), THEMED(screen_source_7_back)}, \
-}
-static const screen_source_menu_t SCREEN_SOURCE_MENUS[CLUSTER_DISPLAY_COUNT] = {
-    [CLUSTER_DISPLAY_LEFT] = SIDE_SOURCE_MENU,
-    [CLUSTER_DISPLAY_CENTER] = {
-        .view_count = 3,
-        .views = {CLUSTER_VIEW_TACHOMETER, CLUSTER_VIEW_AIR_RIDE,
-                  CLUSTER_VIEW_LOGS},
-        .assets = {THEMED(screen_source_0_tach), THEMED(screen_source_1_air),
-                   THEMED(screen_source_2_logs), THEMED(screen_source_3_back)},
-    },
-    [CLUSTER_DISPLAY_RIGHT] = SIDE_SOURCE_MENU,
+/* THEMES: rotating previews each theme on the dash, pressing keeps it. */
+static const themed_asset_t THEME_ASSETS[CLUSTER_KNOB_THEME_STOP_COUNT] = {
+    THEMED(theme_0_classic), THEMED(theme_1_graphite), THEMED(theme_2_ek_ex),
+    THEMED(theme_3_ek_si), THEMED(theme_4_ek_type_r), THEMED(theme_5_ek_spoon),
 };
 static const themed_asset_t RECORD_ASSETS[2] = {
     THEMED(rec_idle), THEMED(rec_active),
@@ -211,10 +174,6 @@ static const themed_asset_t CLIMATE_ASSETS[4] = {
 static const themed_asset_t MODE_ASSETS[6] = {
     THEMED(mode_0_face), THEMED(mode_1_bilevel), THEMED(mode_2_feet),
     THEMED(mode_3_feetdef), THEMED(mode_4_defrost), THEMED(mode_5_back),
-};
-static const themed_asset_t LOG_ASSETS[4] = {
-    THEMED(logs_0_left), THEMED(logs_1_center), THEMED(logs_2_right),
-    THEMED(logs_3_back),
 };
 static const themed_asset_t FAN_ADJUST_ASSET = THEMED(adjust_fan);
 static const themed_asset_t TEMP_ADJUST_ASSET = THEMED(adjust_temp);
@@ -336,24 +295,91 @@ static void centered_text(int y, const char *text, int scale, uint16_t color)
     draw_text((LCD_WIDTH - text_width(text, scale)) / 2, y, text, scale, color);
 }
 
-static void draw_segment(const segment_t *segment, uint16_t color)
+/* The adjust ring sits on the art's unlit track: radius 102-113 px
+ * (RING_R_IN/OUT in make_knob.py). Angles are LVGL degrees, clockwise
+ * from 3 o'clock; the track runs 140-400. */
+#define RING_R_IN 102.0f
+#define RING_R_OUT 113.0f
+#define RING_START 140.0f
+#define RING_SWEEP 260.0f
+
+static float coverage(float distance)
 {
-    for (float degree = segment->start; degree <= segment->end; degree += 0.7f) {
-        const float radians = degree * (float)M_PI / 180.0f;
-        const int x = 120 + (int)lroundf(cosf(radians) * 108.0f);
-        const int y = 120 + (int)lroundf(sinf(radians) * 108.0f);
-        fill_rect(x - 5, y - 5, 11, 11, color);
-    }
+    return distance <= -0.5f ? 0.0f : distance >= 0.5f ? 1.0f : distance + 0.5f;
 }
 
-static void draw_ring(int lit, bool temperature)
+/* Mixes color over a framebuffer pixel; amount 0-1. */
+static void blend_pixel(int x, int y, uint16_t color, float amount)
+{
+    uint16_t *slot = &framebuffer[y * LCD_WIDTH + x];
+    if (amount >= 0.99f) {
+        *slot = wire_color(color);
+        return;
+    }
+    const uint16_t under = wire_color(*slot);
+    const int a = (int)(amount * 256.0f);
+    const int red = (((under >> 11) & 31) * (256 - a) + ((color >> 11) & 31) * a) >> 8;
+    const int green = (((under >> 5) & 63) * (256 - a) + ((color >> 5) & 63) * a) >> 8;
+    const int blue = ((under & 31) * (256 - a) + (color & 31) * a) >> 8;
+    *slot = wire_color((uint16_t)((red << 11) | (green << 5) | blue));
+}
+
+/* Lights the first `lit` of 20 steps, anti-aliased. Classic lights the
+ * art's separate segments; Graphite fills its one continuous track with
+ * round ends. The last lit step is red; the temperature ring is red from
+ * halfway. */
+static void draw_ring(int lit, bool temperature, bool continuous)
 {
     if (lit < 0) lit = 0;
     if (lit > 20) lit = 20;
-    for (int index = 0; index < lit; ++index) {
-        uint16_t color = index == lit - 1 ? COLOR_RED : COLOR_WHITE;
-        if (temperature && index >= 10) color = COLOR_RED;
-        draw_segment(&RING20[index], color);
+    if (lit == 0) return;
+    const float to_radians = (float)M_PI / 180.0f;
+    const float step = RING_SWEEP / 20.0f;
+    const float fill_end = RING_START + step * (float)lit;
+    const float middle = (RING_R_IN + RING_R_OUT) / 2.0f;
+    const float half_width = (RING_R_OUT - RING_R_IN) / 2.0f;
+    const float inner = (RING_R_IN - 1.0f) * (RING_R_IN - 1.0f);
+    const float outer = (RING_R_OUT + 1.0f) * (RING_R_OUT + 1.0f);
+    for (int y = 0; y < LCD_HEIGHT; ++y) {
+        const float dy = (float)y + 0.5f - 120.0f;
+        for (int x = 0; x < LCD_WIDTH; ++x) {
+            const float dx = (float)x + 0.5f - 120.0f;
+            const float squared = dx * dx + dy * dy;
+            if (squared < inner || squared > outer) continue;
+            const float radius = sqrtf(squared);
+            float angle = atan2f(dy, dx) / to_radians;
+            if (angle < 90.0f) angle += 360.0f;
+            float amount;
+            int index;
+            if (continuous) {
+                if (angle >= RING_START && angle <= fill_end) {
+                    amount = coverage(half_width - fabsf(radius - middle));
+                } else {
+                    /* Round end caps, centred on the track's middle line. */
+                    const float cap = angle < RING_START ? RING_START : fill_end;
+                    const float cx = cosf(cap * to_radians) * middle - dx;
+                    const float cy = sinf(cap * to_radians) * middle - dy;
+                    amount = coverage(half_width - sqrtf(cx * cx + cy * cy));
+                }
+                index = (int)((angle - RING_START) / step);
+            } else {
+                /* Nearest segment: the split falls in the middle of each gap. */
+                const float pitch = RING20[1].start - RING20[0].start;
+                const float gap = RING20[1].start - RING20[0].end;
+                index = (int)floorf((angle - RING_START + gap / 2.0f) / pitch);
+                if (index < 0 || index >= lit) continue;
+                const segment_t *segment = &RING20[index];
+                const float edge = fminf(angle - segment->start,
+                                         segment->end - angle) * to_radians * radius;
+                amount = fminf(coverage(edge),
+                               coverage(half_width - fabsf(radius - middle)));
+            }
+            if (amount <= 0.0f) continue;
+            if (index < 0) index = 0;
+            if (index > lit - 1) index = lit - 1;
+            const bool red = index == lit - 1 || (temperature && index >= 10);
+            blend_pixel(x, y, red ? COLOR_RED : COLOR_WHITE, amount);
+        }
     }
 }
 
@@ -411,14 +437,11 @@ static void send_live(cluster_knob_command_code_t code, uint8_t target,
 static int page_count(const knob_state_t *current)
 {
     switch (current->page) {
-    case PAGE_MAIN: return 6;
-    case PAGE_SCREEN_TARGET: return 4;
-    case PAGE_SCREEN_SOURCE:
-        return SCREEN_SOURCE_MENUS[current->screen_target].view_count + 1;
+    case PAGE_MAIN: return MAIN_COUNT;
+    case PAGE_THEME: return CLUSTER_KNOB_THEME_STOP_COUNT;
     case PAGE_AIR: return 8;
     case PAGE_CLIMATE: return 4;
     case PAGE_MODE: return 6;
-    case PAGE_LOGS: return 4;
     default: return 1;
     }
 }
@@ -439,6 +462,21 @@ static int air_start_value(const knob_state_t *current, int target)
     case 2: return (current->air_psi[2] + current->air_psi[3] + 1) / 2;
     default: return current->air_psi[target - 3];
     }
+}
+
+static int theme_stop(const knob_state_t *current)
+{
+    if (current->theme == CLUSTER_THEME_CIVIC_EK &&
+        current->civic_trim < CLUSTER_CIVIC_TRIM_COUNT) {
+        return CLUSTER_KNOB_THEME_STOP_CIVIC_EK + current->civic_trim;
+    }
+    return current->theme == CLUSTER_THEME_GRAPHITE ? 1 : 0;
+}
+
+/* Leaving THEMES any way keeps the theme on show: it is saved. */
+static void keep_theme(int stop)
+{
+    send_command(CLUSTER_KNOB_THEME_SET, 0, stop, CLUSTER_KNOB_COMMAND_CONFIRM);
 }
 
 static void go_main_locked(void)
@@ -491,8 +529,8 @@ static void go_back(void)
         return;
     }
     xSemaphoreTake(state_mutex, portMAX_DELAY);
-    if (page == PAGE_SCREEN_SOURCE) state.page = PAGE_SCREEN_TARGET;
-    else if (page == PAGE_MODE) state.page = PAGE_CLIMATE;
+    const int stop = state.selection;
+    if (page == PAGE_MODE) state.page = PAGE_CLIMATE;
     else if (page != PAGE_MAIN) go_main_locked();
     state.last_activity_us = esp_timer_get_time();
     xSemaphoreGive(state_mutex);
@@ -502,6 +540,8 @@ static void go_back(void)
     } else if (page == PAGE_CLIMATE) {
         send_command(CLUSTER_KNOB_CLIMATE_VIEW_SET, 0, 0,
                      CLUSTER_KNOB_COMMAND_CONFIRM);
+    } else if (page == PAGE_THEME) {
+        keep_theme(stop);
     }
 }
 
@@ -518,8 +558,11 @@ static void go_home(void)
                           state.page == PAGE_AIR_ADJUST;
     const bool climate_open = is_climate_page(state.page);
     const bool adjusting = is_adjust_page(state.page);
+    const bool theme_open = state.page == PAGE_THEME;
+    const int stop = state.selection;
     xSemaphoreGive(state_mutex);
     if (adjusting) cancel_adjust();
+    if (theme_open) keep_theme(stop);
 
     xSemaphoreTake(state_mutex, portMAX_DELAY);
     go_main_locked();
@@ -549,9 +592,13 @@ static void rotate_ui(int direction)
     bool update_backlight = false;
     xSemaphoreTake(state_mutex, portMAX_DELAY);
     state.last_activity_us = esp_timer_get_time();
+    bool preview = false;
     if (!is_adjust_page(state.page)) {
         const int count = page_count(&state);
         state.selection = (state.selection + direction + count) % count;
+        /* On THEMES each stop shows on the dash straight away. */
+        preview = state.page == PAGE_THEME;
+        live_value = state.selection;
     } else {
         int step = 1;
         int minimum = 0;
@@ -586,6 +633,10 @@ static void rotate_ui(int direction)
     xSemaphoreGive(state_mutex);
     if (update_backlight) set_backlight(live_value);
     if (send) send_live(live_code, (uint8_t)live_target, live_value);
+    if (preview) {
+        send_command(CLUSTER_KNOB_THEME_SET, 0, live_value,
+                     CLUSTER_KNOB_COMMAND_LIVE);
+    }
 }
 
 static void press_ui(void)
@@ -599,9 +650,9 @@ static void press_ui(void)
     state.last_activity_us = esp_timer_get_time();
     switch (state.page) {
     case PAGE_MAIN:
-        state.page = (page_t[]){PAGE_SCREEN_TARGET, PAGE_RECORD, PAGE_AIR,
-            PAGE_CLIMATE, PAGE_LOGS, PAGE_BRIGHT_ADJUST}[state.selection];
-        if (state.page == PAGE_RECORD) state.selection = state.recording ? 1 : 0;
+        state.page = MAIN_PAGES[state.selection];
+        if (state.page == PAGE_THEME) state.selection = theme_stop(&state);
+        else if (state.page == PAGE_RECORD) state.selection = state.recording ? 1 : 0;
         else if (state.page == PAGE_BRIGHT_ADJUST) {
             state.old_value = state.brightness;
             state.value = state.brightness;
@@ -617,28 +668,12 @@ static void press_ui(void)
             send = true;
         }
         break;
-    case PAGE_SCREEN_TARGET:
-        if (state.selection == 3) go_main_locked();
-        else {
-            state.screen_target = state.selection;
-            state.page = PAGE_SCREEN_SOURCE;
-            state.selection = 0;
-        }
+    case PAGE_THEME:
+        code = CLUSTER_KNOB_THEME_SET;
+        value = state.selection;
+        send = true;
+        go_main_locked();
         break;
-    case PAGE_SCREEN_SOURCE: {
-        const screen_source_menu_t *menu =
-            &SCREEN_SOURCE_MENUS[state.screen_target];
-        if (state.selection >= menu->view_count) {
-            state.page = PAGE_SCREEN_TARGET;
-        } else {
-            code = CLUSTER_KNOB_SCREEN_SET;
-            target = (uint8_t)state.screen_target;
-            value = menu->views[state.selection];
-            send = true;
-            go_main_locked();
-        }
-        break;
-    }
     case PAGE_RECORD:
         code = CLUSTER_KNOB_RECORD_SET;
         value = state.recording ? 0 : 1;
@@ -687,15 +722,6 @@ static void press_ui(void)
             state.selection = 2;
         }
         break;
-    case PAGE_LOGS:
-        if (state.selection == 3) go_main_locked();
-        else {
-            code = CLUSTER_KNOB_LOGS_OPEN;
-            target = (uint8_t)state.selection;
-            send = true;
-            go_main_locked();
-        }
-        break;
     case PAGE_AIR_ADJUST:
         code = CLUSTER_KNOB_AIR_SET;
         target = (uint8_t)state.adjust_target;
@@ -735,10 +761,7 @@ static const asset_t *background_for(const knob_state_t *current)
         ? CLUSTER_THEME_GRAPHITE : CLUSTER_THEME_CLASSIC;
     const int selection = current->selection;
     switch (current->page) {
-    case PAGE_SCREEN_TARGET: return &SCREEN_TARGET_ASSETS[selection][theme];
-    case PAGE_SCREEN_SOURCE:
-        return &SCREEN_SOURCE_MENUS[current->screen_target].assets[selection]
-            [theme];
+    case PAGE_THEME: return &THEME_ASSETS[selection][theme];
     case PAGE_RECORD: return &RECORD_ASSETS[current->recording ? 1 : 0][theme];
     case PAGE_AIR: return &AIR_ASSETS[selection][theme];
     case PAGE_AIR_ADJUST: return &AIR_ADJUST_ASSETS[current->adjust_target][theme];
@@ -746,7 +769,6 @@ static const asset_t *background_for(const knob_state_t *current)
     case PAGE_FAN_ADJUST: return &FAN_ADJUST_ASSET[theme];
     case PAGE_TEMP_ADJUST: return &TEMP_ADJUST_ASSET[theme];
     case PAGE_MODE: return &MODE_ASSETS[selection][theme];
-    case PAGE_LOGS: return &LOG_ASSETS[selection][theme];
     case PAGE_BRIGHT_ADJUST: return &BRIGHT_ADJUST_ASSET[theme];
     case PAGE_MAIN: return &MAIN_ASSETS[selection][theme];
     default: return &MAIN_ASSETS[0][theme];
@@ -770,7 +792,7 @@ static void show_update(int percent)
 static void render_update(int percent)
 {
     memset(framebuffer, 0, LCD_BYTES);
-    draw_ring(percent / 5, false);
+    draw_ring(percent / 5, false, false);
     centered_text(84, "UPDATING", 2, COLOR_WHITE);
     char text[8];
     snprintf(text, sizeof(text), "%d%%", percent > 100 ? 100 : percent);
@@ -821,7 +843,8 @@ static void render(void)
             lit = current.value / 5;
             break;
         }
-        draw_ring(lit, current.page == PAGE_TEMP_ADJUST);
+        draw_ring(lit, current.page == PAGE_TEMP_ADJUST,
+                  current.theme == CLUSTER_THEME_GRAPHITE);
         centered_text(106, value_text, 5, COLOR_WHITE);
     } else if (current.page == PAGE_RECORD && current.recording) {
         const unsigned elapsed = (unsigned)((esp_timer_get_time() -
@@ -1111,6 +1134,7 @@ static void handle_message(const cluster_frame_view_t *view)
         }
         xSemaphoreTake(state_mutex, portMAX_DELAY);
         state.theme = settings.theme;
+        state.civic_trim = settings.civic_trim;
         xSemaphoreGive(state_mutex);
         break;
     }
@@ -1155,17 +1179,20 @@ static void ui_task(void *argument)
         bool idle_adjust = false;
         bool close_air = false;
         bool close_climate = false;
+        int idle_theme = -1;
         xSemaphoreTake(state_mutex, portMAX_DELAY);
         if (now - state.last_activity_us >= IDLE_TIMEOUT_US) {
             idle_adjust = is_adjust_page(state.page);
             close_air = state.page == PAGE_AIR ||
                         state.page == PAGE_AIR_ADJUST;
             close_climate = is_climate_page(state.page);
+            if (state.page == PAGE_THEME) idle_theme = state.selection;
             if (!idle_adjust) go_main_locked();
             state.last_activity_us = now;
         }
         xSemaphoreGive(state_mutex);
         if (idle_adjust) cancel_adjust();
+        if (idle_theme >= 0) keep_theme(idle_theme);
         if (close_air) {
             xSemaphoreTake(state_mutex, portMAX_DELAY);
             go_main_locked();

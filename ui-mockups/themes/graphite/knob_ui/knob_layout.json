@@ -12,8 +12,8 @@
   "menus": {
     "main": [
       {
-        "id": "screen",
-        "image": "main_0_screen"
+        "id": "themes",
+        "image": "main_0_themes"
       },
       {
         "id": "rec",
@@ -28,30 +28,8 @@
         "image": "main_3_climate"
       },
       {
-        "id": "logs",
-        "image": "main_4_logs"
-      },
-      {
         "id": "bright",
-        "image": "main_5_bright"
-      }
-    ],
-    "screen_target": [
-      {
-        "id": "left",
-        "image": "screen_target_0_left"
-      },
-      {
-        "id": "center",
-        "image": "screen_target_1_center"
-      },
-      {
-        "id": "right",
-        "image": "screen_target_2_right"
-      },
-      {
-        "id": "back",
-        "image": "screen_target_3_back"
+        "image": "main_4_bright"
       }
     ],
     "air": [
@@ -132,112 +110,32 @@
         "image": "mode_5_back"
       }
     ],
-    "logs": [
+    "theme": [
       {
-        "id": "left",
-        "image": "logs_0_left"
+        "id": "classic",
+        "image": "theme_0_classic"
       },
       {
-        "id": "center",
-        "image": "logs_1_center"
+        "id": "graphite",
+        "image": "theme_1_graphite"
       },
       {
-        "id": "right",
-        "image": "logs_2_right"
+        "id": "ek_ex",
+        "image": "theme_2_ek_ex"
       },
       {
-        "id": "back",
-        "image": "logs_3_back"
+        "id": "ek_si",
+        "image": "theme_3_ek_si"
+      },
+      {
+        "id": "ek_type_r",
+        "image": "theme_4_ek_type_r"
+      },
+      {
+        "id": "ek_spoon",
+        "image": "theme_5_ek_spoon"
       }
-    ],
-    "screen_source": {
-      "left": [
-        {
-          "id": "data",
-          "image": "screen_source_0_data"
-        },
-        {
-          "id": "gauges",
-          "image": "screen_source_1_gauges"
-        },
-        {
-          "id": "peaks",
-          "image": "screen_source_2_peaks"
-        },
-        {
-          "id": "timer",
-          "image": "screen_source_3_timer"
-        },
-        {
-          "id": "speedo",
-          "image": "screen_source_4_speedo"
-        },
-        {
-          "id": "air",
-          "image": "screen_source_5_air"
-        },
-        {
-          "id": "climate",
-          "image": "screen_source_6_climate"
-        },
-        {
-          "id": "back",
-          "image": "screen_source_7_back"
-        }
-      ],
-      "center": [
-        {
-          "id": "tach",
-          "image": "screen_source_0_tach"
-        },
-        {
-          "id": "air",
-          "image": "screen_source_1_air"
-        },
-        {
-          "id": "logs",
-          "image": "screen_source_2_logs"
-        },
-        {
-          "id": "back",
-          "image": "screen_source_3_back"
-        }
-      ],
-      "right": [
-        {
-          "id": "data",
-          "image": "screen_source_0_data"
-        },
-        {
-          "id": "gauges",
-          "image": "screen_source_1_gauges"
-        },
-        {
-          "id": "peaks",
-          "image": "screen_source_2_peaks"
-        },
-        {
-          "id": "timer",
-          "image": "screen_source_3_timer"
-        },
-        {
-          "id": "speedo",
-          "image": "screen_source_4_speedo"
-        },
-        {
-          "id": "air",
-          "image": "screen_source_5_air"
-        },
-        {
-          "id": "climate",
-          "image": "screen_source_6_climate"
-        },
-        {
-          "id": "back",
-          "image": "screen_source_7_back"
-        }
-      ]
-    }
+    ]
   },
   "adjust": {
     "air_fl": {

@@ -431,21 +431,15 @@ def adjust_page(title, icon, n_segs, lo_txt, hi_txt, unit, lo_ink="w", hi_ink="w
 
 # ---------------------------------------------------------------- the menu tree
 MAIN = [
-    ("screen", "screens", "SCREEN"),
+    ("themes", "screens", "THEMES"),
     ("rec", "rec", "REC"),
     ("air", "air", "AIR RIDE"),
     ("climate", "climate", "CLIMATE"),
-    ("logs", "logs", "LOGS"),
     ("bright", "bright", "BRIGHTNESS"),
 ]
 
 SUBMENUS = {
     # key: (header, [(id, icon, name)])
-    "screen_target": ("SCREEN", [("left", "screen0", "LEFT"), ("center", "screen1", "CENTER"),
-                                 ("right", "screen2", "RIGHT"), ("back", "back", "BACK")]),
-    "screen_source": ("SHOW ON SCREEN", [("tach", "tach", "TACH"), ("speedo", "speedo", "SPEEDO"),
-                                         ("data", "data", "DATA"), ("air", "air", "AIR RIDE"),
-                                         ("logs", "logs", "LOGS"), ("back", "back", "BACK")]),
     "air": ("AIR RIDE", [("all", "car_all", "ALL"), ("front", "car_front", "FRONT"), ("rear", "car_rear", "REAR"),
                          ("fl", "car_fl", "FRONT LEFT"), ("fr", "car_fr", "FRONT RIGHT"),
                          ("rl", "car_rl", "REAR LEFT"), ("rr", "car_rr", "REAR RIGHT"), ("back", "back", "BACK")]),
@@ -454,13 +448,45 @@ SUBMENUS = {
     "mode": ("MODE", [("face", "mode_face", "FACE"), ("bilevel", "mode_bilevel", "BI-LEVEL"),
                       ("feet", "mode_feet", "FEET"), ("feetdef", "mode_feetdef", "FEET/DEF"),
                       ("defrost", "mode_defrost", "DEFROST"), ("back", "back", "BACK")]),
-    "logs": ("OPEN LOGS ON", [("left", "screen0", "LEFT"), ("center", "screen1", "CENTER"),
-                              ("right", "screen2", "RIGHT"), ("back", "back", "BACK")]),
 }
+
+# The THEMES page: one stop per theme, each Civic EK trim its own stop, in
+# the order the knob firmware cycles them (THEME_STOPS in knob_app.c). Each
+# shows a thumbnail of that theme's tach.
+THEMES_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
+THEME_STOPS = [
+    ("classic", "CLASSIC", "classic/tach_ek_800_preview.png"),
+    ("graphite", "GRAPHITE", "graphite/tach_ek_800_preview.png"),
+    ("ek_ex", "EK EX", "civic_ek/ex/tach_800_preview.png"),
+    ("ek_si", "EK SI", "civic_ek/si/tach_800_preview.png"),
+    ("ek_type_r", "EK TYPE R", "civic_ek/type_r/tach_800_preview.png"),
+    ("ek_spoon", "EK SPOON", "civic_ek/spoon/tach_800_preview.png"),
+]
+THUMB_D, THUMB_Y = 96, 96
+
+
+def theme_page(name, face, idx, count):
+    L = Layers()
+    put_text(L.m["dim"], "THEME", 7.5, 120, 34, max_w=120)
+    r = THUMB_D / 2 + 1.5
+    L.d["mark"].ellipse([s(120 - r), s(THUMB_Y - r), s(120 + r), s(THUMB_Y + r)], fill=255)
+    put_text(L.m["w"], name, 13, 120, 160, max_w=176)
+    position_marker(L, idx, count)
+    side_chevrons(L)
+    img = L.render()
+    thumb = Image.open(os.path.join(THEMES_DIR, face)).convert("RGB").resize((THUMB_D, THUMB_D), Image.LANCZOS)
+    mask = Image.new("L", (THUMB_D * SS, THUMB_D * SS), 0)
+    ImageDraw.Draw(mask).ellipse([0, 0, THUMB_D * SS - 1, THUMB_D * SS - 1], fill=255)
+    mask = mask.resize((THUMB_D, THUMB_D), Image.LANCZOS)
+    img.paste(thumb, (120 - THUMB_D // 2, THUMB_Y - THUMB_D // 2), mask)
+    return img
 
 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
+    for old in os.listdir(OUT_DIR):                 # pages that no longer exist
+        if old.endswith(".png"):
+            os.remove(os.path.join(OUT_DIR, old))
     pages = []                                     # (filename, image) for the contact sheet
     layout = {"screen": [D, D], "round": True,
               "marker": dict(radius_outer=MARK_R_OUT, width=MARK_R_OUT - MARK_R_IN,
@@ -483,6 +509,12 @@ def main():
             fn = "%s_%d_%s" % (menu, i, key)
             save(fn, menu_page(header, icon, name, i, len(items)))
             layout["menus"][menu].append(dict(id=key, image=fn))
+
+    layout["menus"]["theme"] = []
+    for i, (key, name, face) in enumerate(THEME_STOPS):
+        fn = "theme_%d_%s" % (i, key)
+        save(fn, theme_page(name, face, i, len(THEME_STOPS)))
+        layout["menus"]["theme"].append(dict(id=key, image=fn))
 
     # recording page (two states, no marker: press toggles)
     for key, icon, name, hdr_ink in (("rec_idle", "rec", "START", "dim"), ("rec_active", "rec_active", "STOP", "r")):

@@ -1080,6 +1080,35 @@ esp_err_t settings_service_set_side_view(cluster_display_target_t display,
     return error;
 }
 
+esp_err_t settings_service_set_theme(uint8_t theme, uint8_t civic_trim,
+                                     bool persist)
+{
+    if (!settings_mutex || theme >= CLUSTER_THEME_COUNT ||
+        civic_trim >= CLUSTER_CIVIC_TRIM_COUNT) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    xSemaphoreTake(settings_mutex, portMAX_DELAY);
+    cluster_settings_t updated = current_settings;
+    updated.appearance.theme = theme;
+    if (theme == CLUSTER_THEME_CIVIC_EK) {
+        updated.screen_layout.civic_trim = civic_trim;
+    }
+    const bool changed =
+        updated.appearance.theme != current_settings.appearance.theme ||
+        updated.screen_layout.civic_trim != current_settings.screen_layout.civic_trim;
+    esp_err_t error = ESP_OK;
+    if (changed) {
+        updated.revision = next_revision(current_settings.revision);
+        current_settings = updated;
+    }
+    if (persist) error = settings_save_locked();
+    xSemaphoreGive(settings_mutex);
+    if (changed && error == ESP_OK && changed_callback) {
+        changed_callback(&updated, changed_context);
+    }
+    return error;
+}
+
 void settings_service_set_climate_handlers(
     settings_climate_state_cb_t state_callback,
     settings_climate_command_cb_t command_callback)

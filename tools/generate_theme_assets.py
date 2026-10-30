@@ -49,12 +49,6 @@ BAYER8 = (
     (15, 47, 7, 39, 13, 45, 5, 37), (63, 31, 55, 23, 61, 29, 53, 21),
 )
 
-# Hand-made exports with no matching source yet; left untouched.
-KEEP = {
-    ("classic", "knob:screen_source_*"),
-}
-
-
 def _level_tables():
     """For each Bayer threshold, map an 8-bit value to its 5- and 6-bit level."""
     tables = []
@@ -130,12 +124,16 @@ def export_theme(theme: str) -> None:
     export(side_source, SIDE / f"{prefix}side_480_rgb565.z", size=screen)
     export(source / "speedo_480_round.png", SPEEDO / f"{prefix}speedo_480_rgb565.z", size=screen)
 
-    pages = sorted(path.stem for path in KNOB.glob("*.z") if not path.stem.startswith("graphite_"))
+    # The classic knob pages name the set; every theme has the same pages.
+    pages = sorted(path.stem for path in (THEMES / "classic" / "knob_ui").glob("*.png"))
+    for old in KNOB.glob(f"{prefix}*.z"):           # pages that no longer exist
+        if not prefix and old.stem.startswith("graphite_"):
+            continue
+        if old.stem[len(prefix):] not in pages:
+            old.unlink()
     exported = 0
     for name in pages:
         page_source = source / "knob_ui" / f"{name}.png"
-        if (theme, "knob:screen_source_*") in KEEP and name.startswith("screen_source_"):
-            continue
         if not page_source.exists():
             raise FileNotFoundError(f"{theme} knob page missing: {page_source}")
         export(page_source, KNOB / f"{prefix}{name}.z", size=(240, 240), big_endian=True)

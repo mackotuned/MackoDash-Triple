@@ -85,9 +85,16 @@ typedef enum {
     CLUSTER_KNOB_BRIGHTNESS_SET = 8,
     CLUSTER_KNOB_AIR_VIEW_SET = 9,
     CLUSTER_KNOB_CLIMATE_VIEW_SET = 10,
+    /* value: a stop on the knob's THEMES page, cluster_knob_theme_stop_t */
+    CLUSTER_KNOB_THEME_SET = 11,
     CLUSTER_KNOB_COMMAND_FIRST = CLUSTER_KNOB_SCREEN_SET,
-    CLUSTER_KNOB_COMMAND_LAST = CLUSTER_KNOB_CLIMATE_VIEW_SET,
+    CLUSTER_KNOB_COMMAND_LAST = CLUSTER_KNOB_THEME_SET,
 } cluster_knob_command_code_t;
+
+/* The knob cycles every theme, each Civic EK trim a stop of its own:
+ * Classic, Graphite, then the trims in cluster_civic_trim_t order. */
+#define CLUSTER_KNOB_THEME_STOP_CIVIC_EK 2
+#define CLUSTER_KNOB_THEME_STOP_COUNT 6
 
 typedef enum {
     CLUSTER_DISPLAY_LEFT = 0,
