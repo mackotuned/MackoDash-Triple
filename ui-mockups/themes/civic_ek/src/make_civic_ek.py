@@ -510,31 +510,50 @@ def fuel_temp(t, folder, layout):
             red = (low_red and i == 4) or (not low_red and i == 0)
             f.tick(hub_ss, r_out + 3, r_in - (14 if i % 2 == 0 else 3), deg, 4.5 if i % 2 == 0 else 3,
                    warn if red else t["ink"])
-    for xy, letter in ((polar(fuel_c, 150, fuel_sweep[0]), "F"), (polar(fuel_c, 150, fuel_sweep[1]), "E"),
-                       (polar(temp_c, 150, temp_sweep[0]), "H"), (polar(temp_c, 150, temp_sweep[1]), "C")):
+    # F/E and H/C inside the arcs, level with the arc's top and bottom ends.
+    def end_letter(hub, deg, inward):
+        x, y = polar(hub, r_out, deg)
+        return (x + inward * 24, y)
+    for xy, letter in ((end_letter(fuel_c, fuel_sweep[0], -1), "F"), (end_letter(fuel_c, fuel_sweep[1], -1), "E"),
+                       (end_letter(temp_c, temp_sweep[0], 1), "H"), (end_letter(temp_c, temp_sweep[1], 1), "C")):
         if t["style"] == "classic":
             f.stamp(t["ink"], f.glyph(letter, 20, 0.8), xy)
         else:
             f.text(xy, letter, 28, t["ink"])
 
+    # The warning-lamp symbols Honda prints on the EK cluster (ISO 7000
+    # fuel and engine coolant temperature), each level with its hub at the
+    # middle of the arc, as far in from the arc as before.
+    icon_y = fuel_c[1]
+
     def pump(d):
-        x, y, s = f.s(112), f.s(268), SS * 1.1
-        d.rounded_rectangle([x, y, x + 18 * s, y + 30 * s], radius=3 * s, outline=255, width=int(3 * s))
-        d.rectangle([x + 4 * s, y + 5 * s, x + 14 * s, y + 12 * s], fill=255)
-        d.line([x + 18 * s, y + 8 * s, x + 25 * s, y + 13 * s, x + 25 * s, y + 26 * s], fill=255, width=int(3 * s))
+        s = f.s(1.05)
+        x, y = f.s(126) - 14 * s, f.s(icon_y) - 19 * s     # top left of a 30 x 38 icon
+        d.rounded_rectangle([x, y, x + 20 * s, y + 34 * s], radius=3 * s, fill=255)   # body
+        d.rectangle([x + 4 * s, y + 4 * s, x + 16 * s, y + 13 * s], fill=0)          # gauge window
+        d.rectangle([x - 2 * s, y + 34 * s, x + 22 * s, y + 38 * s], fill=255)        # base
+        w = int(3 * s)                                                                # hose and nozzle
+        d.line([x + 20 * s, y + 25 * s, x + 25 * s, y + 25 * s, x + 27 * s, y + 22 * s,
+                x + 27 * s, y + 8 * s], fill=255, width=w, joint="curve")
+        d.line([x + 27 * s, y + 9 * s, x + 23 * s, y + 4 * s], fill=255, width=w)
+        d.line([x + 23 * s, y + 4 * s, x + 20 * s, y + 4 * s], fill=255, width=int(2.4 * s))
 
     def coolant(d):
-        x, y, s = f.s(366), f.s(262), SS * 1.1
-        d.line([x, y, x, y + 26 * s], fill=255, width=int(4 * s))
-        d.ellipse([x - 6 * s, y + 24 * s, x + 6 * s, y + 36 * s], fill=255)
-        for k in (8, 14):
-            d.line([x + 3 * s, y + k * s, x + 10 * s, y + k * s], fill=255, width=int(2 * s))
-        for yy in (y + 40 * s, y + 46 * s):
-            d.line([(x - 16 * s + i * s, yy + math.sin(i / 3) * 2 * s) for i in range(33)], fill=255,
-                   width=int(2 * s))
+        s = f.s(1.05)
+        x, y = f.s(366), f.s(icon_y) - 21 * s              # top of the stem
+        d.rounded_rectangle([x - 3 * s, y, x + 3 * s, y + 26 * s], radius=3 * s, fill=255)  # stem
+        d.ellipse([x - 6.5 * s, y + 22 * s, x + 6.5 * s, y + 35 * s], fill=255)             # bulb
+        for k, length in ((4, 9), (10, 6), (16, 9)):                                         # scale
+            d.line([x + 5 * s, y + k * s, x + (5 + length) * s, y + k * s], fill=255, width=int(2.4 * s))
+        for row, yy in enumerate((y + 33 * s, y + 40 * s)):                                  # liquid
+            for side in (-1, 1):
+                start = 9 if row == 0 else 0           # the top wave stops short of the bulb
+                pts = [(x + side * (start + i) * s, yy + math.sin((start + i) / 2.6) * 1.8 * s)
+                       for i in range(0, 19 - start)]
+                d.line(pts, fill=255, width=int(2.4 * s), joint="curve")
     if t["style"] == "spoon":  # the Spoon cluster labels its gauges in words
-        f.text((128, 286), "FUEL", 17, t["ink"])
-        f.text((352, 286), "W/T", 17, t["ink"])
+        f.text((128, icon_y), "FUEL", 17, t["ink"])
+        f.text((352, icon_y), "W/T", 17, t["ink"])
     else:
         f.ink(t["ink"], pump)
         f.ink(t["ink"], coolant)
