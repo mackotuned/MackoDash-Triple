@@ -1228,7 +1228,6 @@ function setFan(v) {
 function buildAirSetup(p) {
   p.appendChild(h('div', { class: 'grid c2' }, [
     card('Compressor', [
-      toggle('airRide.enabled', 'Air Ride enabled'),
       stepper('airRide.compressorOnPsi', 'Turn on below', { min: 80, max: 195, step: 1 }, 'psi tank'),
       stepper('airRide.compressorOffPsi', 'Turn off at', { min: 85, max: 200, step: 1 }, 'psi · at least 5 above on')
     ]),
@@ -1377,7 +1376,7 @@ function renderHomeAir() {
   H.tank.replaceChildren(document.createTextNode(valid ? S.air.tankPsi : '--'), h('small', { text: ' psi' }));
   H.tankFill.style.width = valid ? clamp(S.air.tankPsi / 200 * 100, 0, 100) + '%' : '0';
   var a = S.air, ar = S.settings && S.settings.airRide;
-  H.comp.textContent = (valid && a.compressorValid ? (a.compressorOn ? 'Compressor running' : 'Compressor off') : 'Compressor: no status') +
+  H.comp.textContent = (valid && a.compressorValid ? (a.compressorOn ? 'Compressor on' : 'Compressor off') : 'Compressor: not set') +
     (ar ? ' · on below ' + ar.compressorOnPsi + ', off at ' + ar.compressorOffPsi : '');
 }
 
@@ -1566,10 +1565,10 @@ function renderAir() {
   var a = S.air, armed = airArmed();
   AE.car.innerHTML = carSvg();
   AE.raise.disabled = AE.lower.disabled = !armed;
-  var compOk = armed && a.compressorValid;
-  AE.comp.disabled = !compOk;
-  AE.comp.className = 'ekb' + (compOk && a.compressorOn ? ' on' : '');
-  AE.compState.textContent = !armed ? airStatus()[0] : !a.compressorValid ? 'NO STATUS' : a.compressorOn ? 'RUNNING' : 'OFF';
+  // The controller doesn't report the compressor: this is the last command sent.
+  AE.comp.disabled = !armed;
+  AE.comp.className = 'ekb' + (armed && a.compressorValid && a.compressorOn ? ' on' : '');
+  AE.compState.textContent = !armed ? airStatus()[0] : !a.compressorValid ? 'TAP TO TURN ON' : a.compressorOn ? 'ON' : 'OFF';
   if (!armed) holdStop();
 }
 // 2 Hz on Home and Air Ride, slow heartbeat elsewhere; one request at a time.
