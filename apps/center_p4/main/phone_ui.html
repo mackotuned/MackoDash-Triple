@@ -1163,7 +1163,7 @@ function covers(t, corner) {
    Positions match the Civic control board detents: fan 0 off and 1-10,
    temp 0 full cold to 14 full hot, mode 0 FACE, 1 BI-LEVEL, 2 FEET,
    3 FEET/DEF, 4 DEFROST. 503 means the climate node is offline. */
-var FAN_MAX = 10, TEMP_MAX = 14;
+var FAN_MAX = 4, TEMP_MAX = 14;
 var climateApi = {
   getState: function () {
     return request('GET', '/api/climate/state', null, 1500, { manualRedirect: true }).then(function (r) {

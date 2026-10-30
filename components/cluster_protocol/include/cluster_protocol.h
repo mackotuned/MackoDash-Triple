@@ -38,7 +38,7 @@ extern "C" {
 #define CLUSTER_CLIMATE_STATE_PAYLOAD_SIZE_V1 10U
 
 /* Climate dial positions, matching the Civic control board detents. */
-#define CLUSTER_CLIMATE_FAN_MAX 10U  /* 0 off, 1-10 */
+#define CLUSTER_CLIMATE_FAN_MAX 4U   /* 0 off, 1-4 like the factory knob */
 #define CLUSTER_CLIMATE_MODE_MAX 4U  /* face .. defrost */
 #define CLUSTER_CLIMATE_TEMP_MAX 14U /* 0 full cold .. 14 full hot */
 
