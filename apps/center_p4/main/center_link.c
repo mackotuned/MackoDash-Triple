@@ -483,6 +483,16 @@ void center_link_boot_tick(void)
     }
 }
 
+bool center_link_get_fuel_mv(uint16_t *mv)
+{
+    cluster_climate_state_t state;
+    if (!climate_online(&state) || state.fuel_mv == CLUSTER_CLIMATE_FUEL_NONE) {
+        return false;
+    }
+    *mv = state.fuel_mv;
+    return true;
+}
+
 bool center_link_get_climate(cluster_climate_command_t *target)
 {
     cluster_climate_state_t state;

@@ -157,6 +157,10 @@ typedef struct {
     cluster_smoothing_t smoothing;
 } cluster_engine_settings_t;
 
+/* fuel.analog_input 0-7 is a Hondata analog input; this one is the sender
+ * wired to the dash's climate node. */
+#define CLUSTER_FUEL_INPUT_DASH 8U
+
 typedef struct {
     uint8_t analog_input;
     uint16_t empty_mv;

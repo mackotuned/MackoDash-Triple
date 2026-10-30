@@ -212,7 +212,7 @@ bool cluster_settings_validate(cluster_settings_t *settings)
         unchanged = false;
     }
 
-    if (settings->fuel.analog_input >= 8U) {
+    if (settings->fuel.analog_input > CLUSTER_FUEL_INPUT_DASH) {
         settings->fuel.analog_input = 0U;
         unchanged = false;
     }

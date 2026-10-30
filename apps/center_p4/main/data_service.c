@@ -34,6 +34,7 @@ static cluster_vehicle_fast_t live_vehicle;
 static uint8_t live_gear;
 static bool live_real;
 static uint32_t live_uptime_ms;
+static uint16_t live_fuel_mv = UINT16_MAX;
 
 /* Auto record: started marks a log auto record may stop; blocked keeps a
  * log stopped by hand from restarting until the car has idled. */
@@ -114,6 +115,13 @@ static void auto_record(const cluster_vehicle_fast_t *vehicle, bool live,
     }
 }
 
+void data_service_set_fuel_mv(uint16_t mv)
+{
+    taskENTER_CRITICAL(&live_lock);
+    live_fuel_mv = mv;
+    taskEXIT_CRITICAL(&live_lock);
+}
+
 void data_service_update(const cluster_vehicle_fast_t *vehicle, uint8_t gear,
                          bool live, uint32_t now_ms)
 {
@@ -146,7 +154,9 @@ static esp_err_t live_handler(httpd_req_t *request)
     uint8_t gear;
     bool live;
     uint32_t sampled_ms;
+    uint16_t fuel_mv;
     taskENTER_CRITICAL(&live_lock);
+    fuel_mv = live_fuel_mv;
     v = live_vehicle;
     gear = live_gear;
     live = live_real;
@@ -161,7 +171,7 @@ static esp_err_t live_handler(httpd_req_t *request)
              "\"valid\":%" PRIu32 ",\"rpm\":%u,\"kph\":%u,\"boost\":%d,"
              "\"ect\":%d,\"iat\":%d,\"afr\":%u,\"oil\":%u,\"fuelp\":%u,"
              "\"batt\":%u,\"tps\":%u,\"fuel\":%u,\"ign\":%d,\"eth\":%u,"
-             "\"knock\":%u,\"gear\":%u,\"rec\":{\"sd\":%s,\"on\":%s,\"n\":%u,"
+             "\"knock\":%u,\"gear\":%u,\"fuelmv\":%d,\"rec\":{\"sd\":%s,\"on\":%s,\"n\":%u,"
              "\"ms\":%" PRIu32 ",\"records\":%" PRIu32 ",\"marks\":%u},"
              "\"clock\":%s}",
              now_ms, now_ms - sampled_ms, live ? "true" : "false",
@@ -174,7 +184,8 @@ static esp_err_t live_handler(httpd_req_t *request)
              (unsigned)v.throttle_tenths_percent,
              (unsigned)v.fuel_level_tenths_percent, (int)v.ignition_deg,
              (unsigned)v.ethanol_tenths_percent, (unsigned)v.knock_count,
-             (unsigned)gear, logger.mounted ? "true" : "false",
+             (unsigned)gear, fuel_mv == UINT16_MAX ? -1 : (int)fuel_mv,
+             logger.mounted ? "true" : "false",
              logger.recording ? "true" : "false",
              (unsigned)logger.session_index,
              logger.recording ? now_ms - logger.start_uptime_ms : 0U,

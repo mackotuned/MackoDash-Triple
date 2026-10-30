@@ -33,7 +33,9 @@ extern "C" {
 #define CLUSTER_OTA_OFFER_PAYLOAD_SIZE 6U
 #define CLUSTER_CLIMATE_PAYLOAD_VERSION 1U
 #define CLUSTER_CLIMATE_COMMAND_PAYLOAD_SIZE 4U
-#define CLUSTER_CLIMATE_STATE_PAYLOAD_SIZE 10U
+#define CLUSTER_CLIMATE_STATE_PAYLOAD_SIZE 12U
+/* Reports from before the fuel sender field; they decode with no fuel. */
+#define CLUSTER_CLIMATE_STATE_PAYLOAD_SIZE_V1 10U
 
 /* Climate dial positions, matching the Civic control board detents. */
 #define CLUSTER_CLIMATE_FAN_MAX 10U  /* 0 off, 1-10 */
@@ -291,7 +293,11 @@ typedef struct {
     uint8_t target_temp;
     uint8_t moving_mask;
     uint8_t fault_flags;
+    /* Fuel sender voltage the node reads, or CLUSTER_CLIMATE_FUEL_NONE. */
+    uint16_t fuel_mv;
 } cluster_climate_state_t;
+
+#define CLUSTER_CLIMATE_FUEL_NONE 0xFFFFU
 
 typedef enum {
     CLUSTER_PROTOCOL_OK = 0,

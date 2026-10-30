@@ -615,6 +615,8 @@ cluster_protocol_result_t cluster_climate_state_encode(
     payload[7] = state->target_temp;
     payload[8] = state->moving_mask;
     payload[9] = state->fault_flags;
+    payload[10] = (uint8_t)(state->fuel_mv & 0xFFU);
+    payload[11] = (uint8_t)(state->fuel_mv >> 8);
     return CLUSTER_PROTOCOL_OK;
 }
 
@@ -624,7 +626,8 @@ cluster_protocol_result_t cluster_climate_state_decode(
     cluster_climate_state_t *state)
 {
     if (!payload || !state) return CLUSTER_PROTOCOL_INVALID_ARGUMENT;
-    if (payload_size != CLUSTER_CLIMATE_STATE_PAYLOAD_SIZE) {
+    if (payload_size != CLUSTER_CLIMATE_STATE_PAYLOAD_SIZE &&
+        payload_size != CLUSTER_CLIMATE_STATE_PAYLOAD_SIZE_V1) {
         return CLUSTER_PROTOCOL_BAD_LENGTH;
     }
     if (payload[0] != CLUSTER_CLIMATE_PAYLOAD_VERSION) {
@@ -644,6 +647,9 @@ cluster_protocol_result_t cluster_climate_state_decode(
     state->target_temp = payload[7];
     state->moving_mask = payload[8];
     state->fault_flags = payload[9];
+    state->fuel_mv = payload_size == CLUSTER_CLIMATE_STATE_PAYLOAD_SIZE
+        ? (uint16_t)(payload[10] | (payload[11] << 8))
+        : CLUSTER_CLIMATE_FUEL_NONE;
     return CLUSTER_PROTOCOL_OK;
 }
 

@@ -22,5 +22,9 @@ esp_err_t data_service_register(httpd_handle_t server);
 void data_service_update(const cluster_vehicle_fast_t *vehicle, uint8_t gear,
                          bool live, uint32_t uptime_ms);
 
+/* The fuel sender's raw voltage for the app's calibration tile, or
+ * UINT16_MAX when there is none. */
+void data_service_set_fuel_mv(uint16_t mv);
+
 /* Starts or stops a log by hand (app or knob). */
 esp_err_t data_service_record(bool recording);

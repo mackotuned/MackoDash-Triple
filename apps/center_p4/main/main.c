@@ -95,6 +95,20 @@ static void simulated_hondata(const vehicle_fast_state_t *vehicle,
     hondata->ethanol_content_tenths_percent = vehicle->ethanol_tenths_percent;
 }
 
+/* The sender on the dash's climate node: the same empty/full mapping as a
+ * Hondata analog input. */
+static void apply_fuel_mv(uint16_t mv, uint16_t empty_mv, uint16_t full_mv,
+                          vehicle_fast_state_t *vehicle)
+{
+    if (empty_mv == full_mv) return;
+    int32_t level = ((int32_t)mv - (int32_t)empty_mv) * 1000 /
+                    ((int32_t)full_mv - (int32_t)empty_mv);
+    if (level < 0) level = 0;
+    if (level > 1000) level = 1000;
+    vehicle->fuel_level_tenths_percent = (uint16_t)level;
+    vehicle->valid_channels |= vehicle_data_channel_mask(VEHICLE_DATA_FUEL_LEVEL);
+}
+
 static cluster_vehicle_fast_t to_wireless(const vehicle_fast_state_t *vehicle,
                                           bool data_valid)
 {
@@ -167,9 +181,22 @@ void app_main(void)
 
         cluster_settings_t settings;
         settings_service_get(&settings);
-        hondata_apply_fuel_level(&hondata, settings.fuel.analog_input,
-                                 settings.fuel.empty_mv, settings.fuel.full_mv,
-                                 &vehicle);
+        uint16_t fuel_mv = 0U;
+        bool fuel_read = false;
+        if (settings.fuel.analog_input == CLUSTER_FUEL_INPUT_DASH) {
+            fuel_read = center_link_get_fuel_mv(&fuel_mv);
+            if (fuel_read) {
+                apply_fuel_mv(fuel_mv, settings.fuel.empty_mv,
+                              settings.fuel.full_mv, &vehicle);
+            }
+        } else {
+            hondata_apply_fuel_level(&hondata, settings.fuel.analog_input,
+                                     settings.fuel.empty_mv,
+                                     settings.fuel.full_mv, &vehicle);
+            fuel_read = diagnostics.live_data;
+            fuel_mv = hondata.analog_mv[settings.fuel.analog_input];
+        }
+        data_service_set_fuel_mv(fuel_read ? fuel_mv : UINT16_MAX);
 
         const bool speed_valid = diagnostics.live_data &&
             vehicle_data_channel_valid(vehicle.valid_channels,

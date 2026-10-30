@@ -1030,9 +1030,9 @@ function buildEngine(p) {
       colorPick('engine.shiftStageRgb.' + i, 'Colour')
     ]);
   }))));
-  var inputs = ['0', '1', '2', '3', '4', '5', '6', '7'];
+  var inputs = ['1', '2', '3', '4', '5', '6', '7', '8', 'Dash'];
   p.appendChild(section('Fuel input', card(null, [
-    segmented('fuel.analogInput', 'Analog input', inputs, 'Sender channel', true),
+    segmented('fuel.analogInput', 'Fuel sender', inputs, 'Hondata analog input 1–8, or Dash for the sender wired to the climate node. Data › Live › Fuel signal shows its mV for empty and full.', true),
     stepper('fuel.emptyMv', 'Empty signal', { min: 0, max: 5000, step: 10 }, 'mV at empty tank'),
     stepper('fuel.fullMv', 'Full signal', { min: 0, max: 5000, step: 10 }, 'mV at full tank')
   ])));
@@ -1902,7 +1902,8 @@ var DCH = [
     warn: [18, 19], warnValue: function (j) { return j.knock; } },
   { id: 'fuel', n: 'Fuel level', u: function () { return '%'; }, d: 0, lo: 0, hi: 100, bit: 10, v: function (j) { return j.fuel / 10; } },
   { id: 'eth', n: 'Ethanol', u: function () { return '%'; }, d: 0, lo: 0, hi: 85, bit: 12, v: function (j) { return j.eth / 10; } },
-  { id: 'gear', n: 'Gear', u: function () { return ''; }, d: 0, lo: 0, hi: 6, bit: -1, v: function (j) { return j.gear; } }
+  { id: 'gear', n: 'Gear', u: function () { return ''; }, d: 0, lo: 0, hi: 6, bit: -1, v: function (j) { return j.gear; } },
+  { id: 'fuelmv', n: 'Fuel signal', u: function () { return 'mV'; }, d: 0, lo: 0, hi: 3500, bit: -2, v: function (j) { return j.fuelmv; } }
 ];
 function fmtNum(v, d) { return d ? v.toFixed(d) : Math.round(v).toLocaleString(); }
 
@@ -1916,7 +1917,11 @@ function resetMinMax() { D.mins = DCH.map(function () { return Infinity; }); D.m
 resetMinMax();
 DCH.forEach(function (c, i) { D.hist[i] = []; });
 function saveTiles() { store('mdTiles', JSON.stringify({ n: D.n, tiles: D.tiles })); }
-function chValid(c, j) { return j && j.valid != null && (c.bit < 0 ? (j.live || j.sim) : ((j.valid >>> c.bit) & 1) === 1); }
+function chValid(c, j) {
+  if (!j || j.valid == null) return false;
+  if (c.bit === -2) return j.fuelmv >= 0;
+  return c.bit < 0 ? (j.live || j.sim) : ((j.valid >>> c.bit) & 1) === 1;
+}
 
 function buildDataPage(p) {
   var E = D.els;
@@ -1988,7 +1993,7 @@ function openPicker(k) {
 }
 function paintTiles() {
   if (!D.tileEls) return;
-  var j = D.live, fresh = j && (j.live || j.sim);
+  var j = D.live, fresh = j && (j.live || j.sim || j.fuelmv >= 0);
   var glow = getComputedStyle(document.documentElement).getPropertyValue('--acc-glow') || 'rgba(228,0,43,.3)';
   D.tileEls.forEach(function (t, k) {
     var i = D.tiles[k], c = DCH[i];
@@ -2021,7 +2026,7 @@ function paintTiles() {
 }
 function takeLive(j) {
   D.live = j;
-  if (j && (j.live || j.sim)) {
+  if (j && (j.live || j.sim || j.fuelmv >= 0)) {
     DCH.forEach(function (c, i) {
       if (!chValid(c, j)) return;
       var v = c.v(j), H = D.hist[i];
