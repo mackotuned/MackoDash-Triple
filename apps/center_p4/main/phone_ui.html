@@ -1233,18 +1233,30 @@ var climateApi = {
   }
 };
 var MODES = ['FACE', 'BI-LEVEL', 'FEET', 'FEET/DEF', 'DEFROST'];
-var C = { status: 'checking', fan: 0, temp: 7, mode: 1, timer: null, sendTimer: null, els: {} };
+var C = { status: 'checking', fan: 0, temp: 7, mode: 1, timer: null, sendTimers: {}, local: {}, els: {} };
 
-/* Fan and temperature repeat while held, so only the last value is sent. */
+/* Fan and temperature repeat while held, so only the last value is sent,
+   each on its own timer. A tapped value stays on screen until the node
+   reports it (or 3 s pass), so a poll in between can't snap it back. */
 function climateSend(command, value) {
+  C.local[command] = { value: value, at: Date.now() };
+  clearTimeout(C.sendTimers[command]);
   if (command === 'temp' || command === 'fan') {
-    clearTimeout(C.sendTimer);
-    C.sendTimer = setTimeout(function () { climateSendNow(command, value); }, 220);
+    C.sendTimers[command] = setTimeout(function () { climateSendNow(command, value); }, 220);
   } else climateSendNow(command, value);
+}
+function climateAdopt(field, reported) {
+  var mine = C.local[field];
+  if (mine) {
+    if (reported !== mine.value && Date.now() - mine.at < 3000) return;
+    delete C.local[field];
+  }
+  C[field] = reported;
 }
 function climateSendNow(command, value) {
   climateApi.send(command, value).then(function (result) {
     if (result === 'applied') return;
+    delete C.local[command];
     if (result === 'preview') { if (C.status !== 'preview') { C.status = 'preview'; renderClimate(); } return; }
     if (result === 'offline') C.status = 'offline';
     renderClimate();
@@ -1255,7 +1267,7 @@ function climatePoll() {
   clearTimeout(C.timer);
   if (S.page !== 'climate' && S.page !== 'home') return;
   climateApi.getState().then(function (st) {
-    if (st.status === 'live') { C.fan = st.fan; C.temp = st.temp; C.mode = st.mode; }
+    if (st.status === 'live') { climateAdopt('fan', st.fan); climateAdopt('temp', st.temp); climateAdopt('mode', st.mode); }
     if (st.status !== 'unreachable') C.status = st.status;
     renderClimate();
     if (S.page === 'climate' || S.page === 'home') C.timer = setTimeout(climatePoll, C.status === 'preview' ? 15000 : 1000);

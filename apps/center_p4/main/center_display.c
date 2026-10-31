@@ -160,6 +160,8 @@ static atomic_bool startup_sweep_finished = ATOMIC_VAR_INIT(false);
 static atomic_bool settings_pending = ATOMIC_VAR_INIT(false);
 static atomic_bool air_view_open = ATOMIC_VAR_INIT(false);
 static atomic_bool climate_view_open = ATOMIC_VAR_INIT(false);
+/* Node fuel in tenths of a percent, or UINT32_MAX when it has none. */
+static atomic_uint node_fuel = ATOMIC_VAR_INIT(UINT32_MAX);
 
 static uint32_t uptime_ms(void)
 {
@@ -512,6 +514,11 @@ static void status_update(lv_timer_t *timer)
     hondata_can_get_vehicle_fast(&vehicle);
     hondata_can_get_state(&hondata);
     hondata_can_get_diagnostics(&diagnostics);
+    const unsigned fuel = atomic_load_explicit(&node_fuel, memory_order_relaxed);
+    if (fuel != UINT32_MAX) {
+        vehicle.fuel_level_tenths_percent = (uint16_t)fuel;
+        vehicle.valid_channels |= vehicle_data_channel_mask(VEHICLE_DATA_FUEL_LEVEL);
+    }
 
     air_overlay_update(
         atomic_load_explicit(&air_view_open, memory_order_acquire));
@@ -984,4 +991,10 @@ bool center_display_first_frame(void)
 void center_display_boot(cluster_boot_phase_t phase)
 {
     atomic_store_explicit(&boot_phase, (int)phase, memory_order_release);
+}
+
+void center_display_set_node_fuel(uint16_t tenths_percent, bool valid)
+{
+    atomic_store_explicit(&node_fuel, valid ? tenths_percent : UINT32_MAX,
+                          memory_order_relaxed);
 }

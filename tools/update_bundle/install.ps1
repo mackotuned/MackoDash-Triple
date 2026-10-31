@@ -54,6 +54,9 @@ foreach ($theme in Get-ChildItem themes -Directory -ErrorAction SilentlyContinue
 Install right right.bin
 Install left left.bin
 Install knob knob.bin
+# An offline climate node shouldn't stop the centre from updating.
+try { Install climate climate.bin }
+catch { Write-Host ""; Write-Host "Climate node skipped: $_ (power-cycle it and run again)" -ForegroundColor Yellow }
 
 if (Test-Path "firmware\center.bin") {
     Write-Host "Installing center ..."

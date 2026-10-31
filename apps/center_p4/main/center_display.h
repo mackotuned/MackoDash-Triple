@@ -23,4 +23,6 @@ uint8_t *center_display_snapshot(size_t *size);
  * its first (black) frame; then SHOW puts up the logo and SWEEP fades it
  * into the tach sweep. Safe from any task. */
 bool center_display_first_frame(void);
+/* Fuel from the climate node's sender, which is valid without the Hondata. */
+void center_display_set_node_fuel(uint16_t tenths_percent, bool valid);
 void center_display_boot(cluster_boot_phase_t phase);

@@ -6,7 +6,7 @@ MackoDash update
 
 It joins the MackoDash Wi-Fi by itself, copies any themes onto the dash's
 SD card, then updates each board that has a file in the firmware folder
-(right, left, knob, then centre). All four take about 5 minutes. Leave the
+(right, left, knob, climate node, then centre). All four take about 5 minutes. Leave the
 car on until it says "All installed".
 
 If it says it can't reach the dash: join the MackoDash Wi-Fi by hand from

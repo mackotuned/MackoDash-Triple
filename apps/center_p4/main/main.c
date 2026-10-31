@@ -119,7 +119,7 @@ static void apply_fuel_mv(uint16_t mv, uint16_t empty_mv, uint16_t full_mv,
 }
 
 static cluster_vehicle_fast_t to_wireless(const vehicle_fast_state_t *vehicle,
-                                          bool data_valid)
+                                          uint32_t valid_mask)
 {
     return (cluster_vehicle_fast_t){
         .sample_time_ms = vehicle->sample_time_ms,
@@ -137,7 +137,7 @@ static cluster_vehicle_fast_t to_wireless(const vehicle_fast_state_t *vehicle,
         .ignition_deg = vehicle->ignition_deg,
         .ethanol_tenths_percent = vehicle->ethanol_tenths_percent,
         .knock_count = vehicle->knock_count,
-        .valid_channels = data_valid ? vehicle->valid_channels : 0U,
+        .valid_channels = vehicle->valid_channels & valid_mask,
         .warning_channels = vehicle->warning_channels,
     };
 }
@@ -209,6 +209,14 @@ void app_main(void)
             fuel_mv = hondata.analog_mv[settings.fuel.analog_input];
         }
         data_service_set_fuel_mv(fuel_read ? fuel_mv : UINT16_MAX);
+        /* The node's fuel sender doesn't depend on the Hondata, so it shows
+         * whether or not CAN is live. */
+        const uint32_t node_channels =
+            settings.fuel.analog_input == CLUSTER_FUEL_INPUT_DASH
+                ? vehicle_data_channel_mask(VEHICLE_DATA_FUEL_LEVEL) : 0U;
+        center_display_set_node_fuel(
+            vehicle.fuel_level_tenths_percent,
+            fuel_read && (vehicle.valid_channels & node_channels) != 0U);
 
         const bool speed_valid = diagnostics.live_data &&
             vehicle_data_channel_valid(vehicle.valid_channels,
@@ -231,7 +239,8 @@ void app_main(void)
         if (now_ms - last_vehicle_fast_ms >= VEHICLE_FAST_PERIOD_MS) {
             last_vehicle_fast_ms = now_ms;
             const cluster_vehicle_fast_t wireless = to_wireless(
-                &vehicle, simulation_enabled || diagnostics.live_data);
+                &vehicle, simulation_enabled || diagnostics.live_data
+                              ? UINT32_MAX : node_channels);
             center_link_send_vehicle(&wireless);
             data_service_update(&wireless,
                                 diagnostics.live_data ? hondata.gear : 0U,

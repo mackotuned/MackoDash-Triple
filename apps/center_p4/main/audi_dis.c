@@ -190,7 +190,8 @@ static void page_draw(dis_page_t page, const vehicle_fast_state_t *vehicle, bool
 {
     char text[24];
     const bool celsius = settings->units.temperature_celsius;
-    const uint32_t valid = live ? vehicle->valid_channels : 0U;
+    const uint32_t valid = vehicle->valid_channels &
+        (live ? UINT32_MAX : vehicle_data_channel_mask(VEHICLE_DATA_FUEL_LEVEL));
     switch (page) {
     case PAGE_FUEL_COOLANT:
         icon_show(0, &audi_icon_fuel, LCD_ORANGE, 95);
@@ -294,8 +295,9 @@ static void page_draw(dis_page_t page, const vehicle_fast_state_t *vehicle, bool
 static int live_warning(const vehicle_fast_state_t *vehicle, bool live,
                         const cluster_settings_t *settings)
 {
-    if (!live) return -1;
-    const uint32_t valid = vehicle->valid_channels;
+    /* Without the Hondata only fuel (from the climate node) is valid. */
+    const uint32_t valid = vehicle->valid_channels &
+        (live ? UINT32_MAX : vehicle_data_channel_mask(VEHICLE_DATA_FUEL_LEVEL));
     if (settings->engine.shift_light_enabled &&
         vehicle_data_channel_valid(valid, VEHICLE_DATA_RPM) &&
         vehicle->rpm >= settings->engine.shift_stage_rpm[0]) {
