@@ -68,7 +68,7 @@ TRIMS = {
     "rd1": dict(name="RD1", style="ex", face=((64, 64, 69), (38, 38, 42)), texture="grain",
                 band=(236, 92, 36), red=(206, 30, 30), ink=(242, 242, 238),
                 needle=(238, 238, 234), tach_max=8, red_from=7000, speedo_max=120,
-                numeral_face=BLACK, numeral_italic=0.2, numeral_scale=1.2, red_dots=(6750, 8050)),
+                numeral_face=BLACK, numeral_italic=0.2, numeral_scale=1.2 * 62 / 72, red_dots=(6750, 8050)),
     # The US Si cluster, from photos of a real one.
     "si": dict(name="Si", style="si", face=((46, 46, 50), (27, 27, 30)), texture="dots", band=None,
                red=SI_RED, ink=CLASSIC_WHITE, needle=SI_RED,
@@ -149,13 +149,13 @@ def texture(kind, S, seed):
         weave = 128 + (shade * 26 - 13) * glint
         return gray(weave + rnd.normal(0, 2.0, (S, S))).filter(ImageFilter.GaussianBlur(SS * 0.4))
     if kind == "dots":    # the Si face: fine light dots on a square grid
-        pitch = 5.2 * SS * RENDER.get("ratio", 1.0)   # the same on every screen
+        pitch = 8.5 * SS * RENDER.get("ratio", 1.0)   # the same on every screen
         dx = (x % pitch) - pitch / 2
         dy = (y % pitch) - pitch / 2
         d = np.hypot(dx, dy)
-        r = 0.75 * SS * RENDER.get("ratio", 1.0)
+        r = 2.1 * SS * RENDER.get("ratio", 1.0)
         dot = np.clip((r - d) / (0.6 * SS) + 0.5, 0, 1)
-        return gray(128 + dot * 30 + rnd.normal(0, 1.2, (S, S)))
+        return gray(128 + dot * 40 + rnd.normal(0, 1.2, (S, S)))
     if kind == "woven":   # the Classic theme's fine woven grid
         cell = int(round(4 * SS * RENDER.get("ratio", 1.0)))
         tile = Image.new("L", (cell * 2, cell * 2), 128)
@@ -546,7 +546,7 @@ def tachometer(t, folder, layout):
         f.tick(c, 399, EX_BAND_IN, angle(rpm, top, TACH_SWEEP), 5, t["ink"])
     if t.get("red_dots"):
         red_dots(f, t, *t["red_dots"], lambda rpm: angle(rpm, top, TACH_SWEEP))
-    numeral = 62 if t["tach_max"] < 10 else 54
+    numeral = 72 if t["tach_max"] < 10 else 62
     for n in range(1, t["tach_max"]):
         deg = angle(n * 1000, top, TACH_SWEEP)
         f.numeral(str(n), numeral * 0.66, deg, (400, 400), EX_BAND_IN, 10, t["ink"],
@@ -629,7 +629,7 @@ def speedometer(t, folder, layout):
     def mph(y):
         if t["style"] == "ex":  # plain sans, or the trim's own (RD1: bold italic)
             face = t.get("numeral_face", SANS)
-            cap = (14 if swapped() else 12) * t.get("numeral_scale", 1.0)
+            cap = (14 if swapped() else 12) * (1.2 if "numeral_face" in t else 1.0)
             f.stamp(t["ink"], f.glyph("mph", cap, 1.0, t.get("numeral_italic", 0.0), face=face), (240, y))
         else:
             f.text((240, y), "MPH", 20, t["ink"])
@@ -716,7 +716,7 @@ def fuel_temp(t, folder, layout):
         f.ink(t["ink"], pump)
         f.ink(t["ink"], coolant)
     if t["style"] == "si":  # the Si logo at the top, between the scales
-        logo_file(f, "si", (240, 96), 64, SI_RED)
+        logo_file(f, "si", (240, 84), 84, SI_RED)
     for hub, dx in ((fuel_c, 22), (temp_c, -22)):
         f.screw((hub[0] + dx, hub[1] - 50), 5)
         f.screw((hub[0] + dx, hub[1] + 50), 5)
@@ -1033,19 +1033,14 @@ def si_tach(t, folder, layout):
     f.band(c, 401, 374, deg(red), deg(band_end), t["red"])
     for rpm in range(red + 500, band_end, 500):
         f.tick(c, 403, 372, deg(rpm), 2.4, t["face"][1])
-    # Hatched zone inside the 8 and 9, traced from a Si photo (800 px, the
-    # 8k redline): a flat top level with the 8, the outer edge following the
-    # numerals round to a point below the 9, the inner edge nearly upright.
+    # Hatched zone just inside the 8 and 9: a full-width arc from a little
+    # above the redline down to 9,500.
     hatch = Image.new("L", f.img.size, 0)
-    rot = deg(red) - deg(8000)  # follows the redline on other trims
-    # The arc runs at r 278 from the top's right corner (95.8 degrees,
-    # x 675) to 136 degrees.
-    arc = [polar((400, 400), 278, 95.8 + (136 - 95.8) * i / 40) for i in range(41)]
-    shape = [(590, 428)] + arc + [(586, 628), (532, 566)]
-    if rot:
-        shape = [polar((400, 400), math.hypot(x - 400, y - 400),
-                       math.degrees(math.atan2(x - 400, 400 - y)) + rot) for x, y in shape]
-    ImageDraw.Draw(hatch).polygon([(f.s(x), f.s(y)) for x, y in shape], fill=255)
+    r_out, r_in, steps = 278, 172, 60
+    rpm0, rpm1 = red - 250, red + 1500
+    outer = [polar((400, 400), r_out, deg(rpm0 + (rpm1 - rpm0) * i / steps)) for i in range(steps + 1)]
+    inner = [polar((400, 400), r_in, deg(rpm1 - (rpm1 - rpm0) * i / steps)) for i in range(steps + 1)]
+    ImageDraw.Draw(hatch).polygon([(f.s(x), f.s(y)) for x, y in outer + inner], fill=255)
     stripes = Image.new("L", f.img.size, 0)
     sd = ImageDraw.Draw(stripes)
     S, pitch, rise = f.S, f.s(27), math.tan(math.radians(22))
@@ -1057,9 +1052,9 @@ def si_tach(t, folder, layout):
     mask = ImageChops.multiply(hatch, stripes).filter(ImageFilter.GaussianBlur(SS * 0.35))
     f.img = Image.composite(Image.new("RGB", f.img.size, t["red"]), f.img, mask)
     for n in range(1, t["tach_max"] + 1):
-        f.numeral(str(n), 62 * 0.66, deg(n * 1000), (400, 400), 374, 12,
+        f.numeral(str(n), 76 * 0.66, deg(n * 1000), (400, 400), 374, 12,
                   t["red"] if n * 1000 >= red else t["ink"], 0.74)
-    f.numeral("0", 62 * 0.66, deg(0) - SI_ZERO_PAST, (400, 400), 384, 0, t["ink"])
+    f.numeral("0", 76 * 0.66, deg(0) - SI_ZERO_PAST, (400, 400), 384, 0, t["ink"])
     # x1000r/min above the hub; higher when the trip window is under it
     f.stamp(t["ink"], f.glyph("x1000r/min", 22 * 400 / 372, 0.95),
             (400, 242 if swapped() else 222))
