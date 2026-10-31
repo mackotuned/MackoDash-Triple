@@ -30,7 +30,7 @@
 #define REDLINE_FLASH_PERIOD_MS 100U
 #define VTEC_Y 104               /* VTEC and SHIFT sit evenly about the hubs */
 #define SHIFT_Y 376
-#define FUEL_LABEL_Y 48
+#define FUEL_LABEL_Y 56
 #define VTEC_FADE_IN_MS 120U
 #define VTEC_FADE_OUT_MS 300U
 #define VTEC_HYSTERESIS_RPM 150U

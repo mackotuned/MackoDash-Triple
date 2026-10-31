@@ -92,6 +92,9 @@ MAINTENANCE_Y = (699, 724)
 MAINTENANCE_CAP = 17
 MAINTENANCE_WIDTH = 238
 LAMP_SIZE = (22, 14)  # drawn (and lit) by the firmware
+# The EX's small print (mph, MAINTENANCE REQUIRED) is a lighter weight than
+# Microgramma Bold: each stroke edge is pulled in by this much of the cap.
+LIGHT = 0.04
 
 
 def polar(c, r, deg):
@@ -223,15 +226,18 @@ class Face:
         self.ink(color, lambda d: d.line([polar(c, self.s(r0), deg), polar(c, self.s(r1), deg)],
                                          fill=255, width=int(self.s(width))))
 
-    def glyph(self, txt, cap, squeeze=1.0, italic=0.0, face=None):
-        """Text as an L mask with the given cap height (final px), squeezed."""
+    def glyph(self, txt, cap, squeeze=1.0, italic=0.0, face=None, thin=0.0):
+        """Text as an L mask with the given cap height (final px), squeezed;
+        thin (a fraction of the cap) slims every stroke edge."""
         f = ImageFont.truetype(face or MICRO, int(self.s(cap) * 1.5))
         l, t, r, b = f.getbbox(txt)
         pad = int(self.s(8))
         m = Image.new("L", (r - l + 2 * pad, b - t + 2 * pad), 0)
         ImageDraw.Draw(m).text((pad - l, pad - t), txt, font=f, fill=255)
-        m = m.crop(m.getbbox())
         hb = f.getbbox("H")
+        if thin:
+            m = m.filter(ImageFilter.MinFilter(2 * round(thin * (hb[3] - hb[1])) + 1))
+        m = m.crop(m.getbbox())
         k = self.s(cap) / (hb[3] - hb[1])
         m = m.resize((max(1, int(m.width * k * squeeze)), max(1, int(m.height * k))), Image.LANCZOS)
         if italic:
@@ -403,7 +409,7 @@ def speedo_labels(f, t, mph_text):
     the EX the MAINTENANCE REQUIRED print below it with room for its lamp
     in front, as on the US EX. Positions are in 800 px when swapped."""
     if not swapped():
-        mph_text(300)
+        mph_text(316)
         return
     k = 480 / 800
     mph_text(MPH_Y * k)
@@ -417,7 +423,7 @@ def speedo_labels(f, t, mph_text):
     left = 240 - (lamp_w + gap + text_w) / 2
     text_x = left + lamp_w + gap + text_w / 2
     for word, y in zip(("MAINTENANCE", "REQUIRED"), MAINTENANCE_Y):
-        f.stamp(SOFT_INK, f.glyph(word, cap, squeeze), (text_x, y * k))
+        f.stamp(SOFT_INK, f.glyph(word, cap, squeeze, thin=LIGHT), (text_x, y * k))
     lamp_x0 = left / k
     print("maintenance lamp (800 px): x0 %.0f y0 %.0f size %d x %d" % (
         lamp_x0, sum(MAINTENANCE_Y) / 2 - LAMP_SIZE[1] / 2, *LAMP_SIZE))
@@ -490,7 +496,7 @@ def tachometer(t, folder, layout):
     for n in range(t["tach_max"] + 1):
         deg = angle(n * 1000, top, TACH_SWEEP)
         f.numeral(str(n), numeral * 0.66, deg, (400, 400), 356, 18, t["ink"], 0.74 if n < 10 else 0.62)
-    f.stamp(t["ink"], f.glyph("x1000r/min", 22 * 400 / 372, 0.95), (400, 236))
+    f.stamp(t["ink"], f.glyph("x1000r/min", 22 * 400 / 372, 0.95), (400, 222))
     tach_counters(f)
     for x in (296, 504):
         f.screw((x, 410), 8)
@@ -547,7 +553,9 @@ def speedometer(t, folder, layout):
     def mph(y):
         if t["style"] == "ex" and swapped():
             natural = f.glyph("mph", 15).width / f.s(1)
-            f.stamp(t["ink"], f.glyph("mph", 15, MPH_WIDTH * 0.6 / natural), (240, y))
+            f.stamp(t["ink"], f.glyph("mph", 15, MPH_WIDTH * 0.6 / natural, thin=LIGHT), (240, y))
+        elif t["style"] == "ex":
+            f.stamp(t["ink"], f.glyph("MPH", 20 * 0.66, 0.74, thin=LIGHT), (240, y))
         else:
             f.text((240, y), "MPH", 20, t["ink"])
     speedo_labels(f, t, mph)
