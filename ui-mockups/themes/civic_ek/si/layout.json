@@ -1,23 +1,23 @@
 {
   "note": "angles in degrees clockwise from 12 o'clock",
   "trim": "Si",
-  "needle_rgb": "E81E1E",
+  "needle_rgb": "EC2E22",
   "tach": {
     "center": [
       400,
       400
     ],
     "sweep_deg": [
-      -130,
-      130
+      -125,
+      125
     ],
     "range": [
       0,
       9000
     ],
     "red_from": 8000,
-    "needle_length": 364,
-    "needle_tail": 44,
+    "needle_length": 390,
+    "needle_tail": 80,
     "odometer_box": [
       267,
       494,
@@ -39,15 +39,15 @@
       240
     ],
     "sweep_deg": [
-      -130,
-      130
+      -128,
+      128
     ],
     "range": [
       0,
-      160
+      140
     ],
-    "needle_length": 218,
-    "needle_tail": 30
+    "needle_length": 234,
+    "needle_tail": 50
   },
   "fuel": {
     "center": [

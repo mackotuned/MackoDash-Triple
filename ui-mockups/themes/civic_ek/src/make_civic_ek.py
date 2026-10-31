@@ -9,7 +9,10 @@ trims that share one layout:
 Two styles share the layout:
   ex       the US EX cluster: charcoal plastic, periwinkle band
 All print is Microgramma, the square-cornered face of 1990s Honda clusters.
-  classic  Si and Type R: the Classic theme's woven black face, Microgramma
+  si       the US Si cluster: charcoal face printed with fine white dots,
+           140 mph speedo with an inner km/h ring, orange-red needles, the
+           Si logo on the fuel/temp gauge and comb-dash fuel/temp scales
+  classic  Type R: the Classic theme's woven black face, Microgramma
            numerals, segmented red band and hatched red zone, the trim's
            badge at the bottom of the speedo
   spoon    the Spoon Sports cluster: slate-blue face, white EK numerals,
@@ -51,15 +54,17 @@ TACH_SWEEP = (-125, 125)
 WOVEN = ((26, 26, 28), (11, 11, 12))
 CLASSIC_WHITE = (236, 236, 231)
 CLASSIC_RED = (232, 30, 30)
+SI_RED = (236, 46, 34)  # the Si cluster's needles and logo
 
 TRIMS = {
     # The US EX cluster: charcoal moulded plastic, periwinkle band.
     "ex": dict(name="EX", style="ex", face=((64, 64, 69), (38, 38, 42)), texture="grain",
                band=(96, 99, 172), red=(226, 86, 58), ink=(242, 242, 238),
                needle=(238, 238, 234), tach_max=8, red_from=7000, speedo_max=120),
-    "si": dict(name="Si", style="classic", face=WOVEN, texture="woven", band=None,
-               red=CLASSIC_RED, ink=CLASSIC_WHITE, needle=CLASSIC_RED,
-               tach_max=9, red_from=8000, speedo_max=160, badge="si"),
+    # The US Si cluster, from photos of a real one.
+    "si": dict(name="Si", style="si", face=((46, 46, 50), (27, 27, 30)), texture="dots", band=None,
+               red=SI_RED, ink=CLASSIC_WHITE, needle=SI_RED,
+               tach_max=9, red_from=8000, speedo_max=140, badge="si", odo_cells=6),
     "type_r": dict(name="Type R", style="classic", face=WOVEN, texture="woven", band=None,
                    red=CLASSIC_RED, ink=CLASSIC_WHITE, needle=(255, 204, 0),
                    tach_max=10, red_from=8500, speedo_max=180, badge="type_r"),
@@ -136,6 +141,14 @@ def texture(kind, S, seed):
         glint = np.where(across_x, 1.0, 0.55)  # the light catches one direction more
         weave = 128 + (shade * 26 - 13) * glint
         return gray(weave + rnd.normal(0, 2.0, (S, S))).filter(ImageFilter.GaussianBlur(SS * 0.4))
+    if kind == "dots":    # the Si face: fine light dots on a square grid
+        pitch = 5.2 * SS * RENDER.get("ratio", 1.0)   # the same on every screen
+        dx = (x % pitch) - pitch / 2
+        dy = (y % pitch) - pitch / 2
+        d = np.hypot(dx, dy)
+        r = 0.75 * SS * RENDER.get("ratio", 1.0)
+        dot = np.clip((r - d) / (0.6 * SS) + 0.5, 0, 1)
+        return gray(128 + dot * 30 + rnd.normal(0, 1.2, (S, S)))
     if kind == "woven":   # the Classic theme's fine woven grid
         cell = int(round(4 * SS * RENDER.get("ratio", 1.0)))
         tile = Image.new("L", (cell * 2, cell * 2), 128)
@@ -374,7 +387,8 @@ def speedo_counters(f):
     are in 800 px, the speedo is designed at 480."""
     if swapped():
         k = 480 / 800
-        f.drum_window(tuple(v * k for v in ODO_BOX), ODO_CELLS, True)
+        cells = f.t.get("odo_cells", ODO_CELLS)
+        f.drum_window(tuple(v * k for v in ODO_BOX), cells, cells == ODO_CELLS)
         f.drum_window(tuple(v * k for v in TRIP_BOX), 4, True)
 
 
@@ -524,7 +538,8 @@ def speedo_preview(out, t, folder, length, tail, deg, width):
     k = out.width / 480
     preview = out.copy()
     if swapped():
-        preview = drum_digits(preview, ODO_BOX, "1416128", True, 40, 0.5)
+        cells = t.get("odo_cells", ODO_CELLS)
+        preview = drum_digits(preview, ODO_BOX, "1416128"[:cells], cells == ODO_CELLS, 40, 0.5)
         preview = drum_digits(preview, TRIP_BOX, "0127", True, 40, 0.5)
     preview = needle(preview, (240 * k, 240 * k), length * k, tail * k, deg, width * k, t["needle"])
     preview.save(os.path.join(folder, out_name("speedo_480_preview.png")))
@@ -578,10 +593,13 @@ def fuel_temp(t, folder, layout):
     for hub, sweep, low_red in ((fuel_c, fuel_sweep, True), (temp_c, temp_sweep, False)):
         a0, a1 = sorted(sweep)
         hub_ss = (f.s(hub[0]), f.s(hub[1]))
+        if t["style"] == "si":
+            si_comb(f, hub_ss, r_out, sweep, low_red)
+            continue
         if t["band"]:
             f.band(hub_ss, r_out, r_in, a0, a1, t["band"])
-            # A thin white edge inside the band, the minor dashes' width.
-            f.band(hub_ss, r_in + 3, r_in, a0, a1, t["ink"])
+            # A thin white edge outside the band, the minor dashes' width.
+            f.band(hub_ss, r_out + 3, r_out, a0, a1, t["ink"])
         else:  # classic: a thin printed arc under the ticks
             f.band(hub_ss, r_out, r_out - 3, a0, a1, t["ink"])
         for i in range(5):
@@ -595,7 +613,7 @@ def fuel_temp(t, folder, layout):
         return (x + inward * 24, y)
     for xy, letter in ((end_letter(fuel_c, fuel_sweep[0], -1), "F"), (end_letter(fuel_c, fuel_sweep[1], -1), "E"),
                        (end_letter(temp_c, temp_sweep[0], 1), "H"), (end_letter(temp_c, temp_sweep[1], 1), "C")):
-        if t["style"] == "classic":
+        if t["style"] in ("classic", "si"):
             f.stamp(t["ink"], f.glyph(letter, 20, 0.8), xy)
         else:
             f.text(xy, letter, 28, t["ink"])
@@ -636,6 +654,8 @@ def fuel_temp(t, folder, layout):
     else:
         f.ink(t["ink"], pump)
         f.ink(t["ink"], coolant)
+    if t["style"] == "si":  # the Si logo at the top, between the scales
+        logo_file(f, "si", (240, 128), 64, SI_RED)
     for hub, dx in ((fuel_c, 22), (temp_c, -22)):
         f.screw((hub[0] + dx, hub[1] - 50), 5)
         f.screw((hub[0] + dx, hub[1] + 50), 5)
@@ -713,12 +733,17 @@ def classic_tach(t, folder, layout):
     tach_preview(out, t, folder, top, CLASSIC_SWEEP)
 
 
-def logo_file(f, kind, xy, width):
-    """Pastes src/logos/<kind>.png (its own colours) centred on xy; False if absent."""
+def logo_file(f, kind, xy, width, tint=None):
+    """Pastes src/logos/<kind>.png (its own colours, or tint) centred on xy;
+    False if absent."""
     path = os.path.join(LOGOS, kind + ".png")
     if not os.path.exists(path):
         return False
     logo = Image.open(path).convert("RGBA")
+    if tint:
+        solid = Image.new("RGBA", logo.size, tint + (255,))
+        solid.putalpha(logo.getchannel("A"))
+        logo = solid
     logo = logo.crop(logo.getbbox())
     w = int(f.s(width))
     logo = logo.resize((w, max(1, int(logo.height * w / logo.width))), Image.LANCZOS)
@@ -848,11 +873,136 @@ def spoon_tach(t, folder, layout):
     tach_preview(out, t, folder, top, TACH_SWEEP)
 
 
+
+def si_comb(f, hub_ss, r_out, sweep, low_red):
+    """The Si fuel/temperature scale: a comb of short dashes, no arc line.
+    Long thick dashes at the ends, medium ones at the quarters, the empty /
+    hot end in red."""
+    steps = 20
+    for i in range(steps + 1):
+        deg = sweep[0] + (sweep[1] - sweep[0]) * i / steps
+        red = (low_red and i == steps) or (not low_red and i == 0)
+        if i in (0, steps):
+            length, width = 17, 4.5
+        elif i % 5 == 0:
+            length, width = 12, 3
+        else:
+            length, width = 8, 2
+        f.tick(hub_ss, r_out, r_out - length, deg, width, f.t["red"] if red else f.t["ink"])
+
+
+# Si speedo print, measured from photos of a US Si and scaled to the 240 px
+# face radius (the swapped layout scales it to 800 px).
+SI_KMH_LABEL = (184, 338)
+SI_MPH_LABEL = (150, 362)
+SI_MAINTENANCE_Y = (418, 432)
+SI_MAINTENANCE_CAP = 8
+SI_MAINTENANCE_WIDTH = 104
+SI_LAMP_SIZE = (12, 9)  # at 800 px; drawn (and lit) by the firmware
+
+
+def si_speedo(t, folder, layout):
+    """The US Si speedo: 0 to 140 mph, a tick every 2 mph, the km/h ring in
+    white inside, mph beside the 0, MAINTENANCE REQUIRED at the bottom."""
+    f = Face(480, t)
+    c, top = f.c, t["speedo_max"]
+    deg = lambda mph: angle(mph, top, SPEEDO_SWEEP)
+    for mph in range(0, top + 1, 2):
+        if mph % 20 == 0:
+            f.tick(c, 241, 207, deg(mph), 5, t["ink"])
+        elif mph % 10 == 0:
+            f.tick(c, 241, 217, deg(mph), 3.2, t["ink"])
+        else:
+            f.tick(c, 241, 228, deg(mph), 1.8, t["ink"])
+    for mph in range(0, top + 1, 20):
+        f.numeral(str(mph), 38 * 0.66, deg(mph), (240, 240), 207, 3, t["ink"],
+                  0.74 if mph < 100 else 0.64)
+    # km/h: numbers outside, a round dot inside each, every 20 from 0
+    kmh = 0
+    while kmh * 0.621371 <= top:
+        a = deg(kmh * 0.621371)
+        x, y = polar((240, 240), 120, a)
+        f.ink(t["ink"], lambda d, x=x, y=y: d.ellipse(
+            [f.s(x - 1.8), f.s(y - 1.8), f.s(x + 1.8), f.s(y + 1.8)], fill=255), soften=0.2)
+        f.numeral(str(kmh), 8.5, a, (240, 240), 150, 0, t["ink"], 0.74 if kmh < 100 else 0.66)
+        kmh += 20
+    f.stamp(t["ink"], f.glyph("km/h", 9.5, 0.95), SI_KMH_LABEL)
+    f.stamp(t["ink"], f.glyph("mph", 14, 0.95), SI_MPH_LABEL)
+    speedo_counters(f)
+    natural = f.glyph("MAINTENANCE", SI_MAINTENANCE_CAP).width / f.s(1)
+    squeeze = SI_MAINTENANCE_WIDTH / natural
+    for word, y in zip(("MAINTENANCE", "REQUIRED"), SI_MAINTENANCE_Y):
+        f.stamp(t["ink"], f.glyph(word, SI_MAINTENANCE_CAP, squeeze, thin=LIGHT), (240, y))
+    # the lamp sits left of REQUIRED, under the start of MAINTENANCE
+    required = f.glyph("REQUIRED", SI_MAINTENANCE_CAP, squeeze).width / f.s(1)
+    k = 800 / 480
+    lamp_x = (240 - required / 2 - 6) * k - SI_LAMP_SIZE[0]
+    lamp_y = SI_MAINTENANCE_Y[1] * k - SI_LAMP_SIZE[1] / 2
+    if swapped():
+        print("Si maintenance lamp (800 px): x0 %.0f y0 %.0f size %d x %d" % (
+            lamp_x, lamp_y, *SI_LAMP_SIZE))
+    for x in (167, 313):
+        f.screw((x, 237), 7)
+    f.hub((240, 240), 36)
+    out = f.save(folder, "speedo_480.png")
+    layout["speedo"] = dict(center=[240, 240], sweep_deg=list(SPEEDO_SWEEP), range=[0, top],
+                            needle_length=234, needle_tail=50)
+    speedo_preview(out, t, folder, 234, 50, deg(45), 13)
+
+
+def si_tach(t, folder, layout):
+    """The US Si tach: 0 to 9, a tick every 250 rpm, a thin solid red arc at
+    the rim from the redline, a hatched red zone inside it, 8 and 9 in red."""
+    f = Face(800, t)
+    c, top = f.c, t["tach_max"] * 1000
+    deg = lambda rpm: angle(rpm, top, TACH_SWEEP)
+    red = t["red_from"]
+    f.band(c, 401, 386, deg(red - 150), deg(top + 200), t["red"])
+    for rpm in range(0, top + 1, 250):
+        color = t["red"] if rpm >= red else t["ink"]
+        if rpm % 1000 == 0:
+            f.tick(c, 401, 352, deg(rpm), 7, color)
+        elif rpm % 500 == 0:
+            f.tick(c, 401, 368, deg(rpm), 4, color)
+        else:
+            f.tick(c, 401, 380, deg(rpm), 2.6, color)
+    hatch = Image.new("L", f.img.size, 0)
+    steps, a0, a1 = 100, deg(red - 600), deg(red + 900)
+    ImageDraw.Draw(hatch).polygon(
+        [polar(c, f.s(296), a0 + (a1 - a0) * i / steps) for i in range(steps + 1)] +
+        [polar(c, f.s(196), a1 - (a1 - a0) * i / steps) for i in range(steps + 1)], fill=255)
+    stripes = Image.new("L", f.img.size, 0)
+    sd = ImageDraw.Draw(stripes)
+    S, pitch = f.S, f.s(24)
+    y = -S
+    while y < 3 * S:  # stripes rising to the right, as on the face
+        sd.polygon([(0, y), (S, y - S * 0.9), (S, y - S * 0.9 + pitch * 0.5), (0, y + pitch * 0.5)], fill=255)
+        y += pitch
+    mask = ImageChops.multiply(hatch, stripes).filter(ImageFilter.GaussianBlur(SS * 0.35))
+    f.img = Image.composite(Image.new("RGB", f.img.size, t["red"]), f.img, mask)
+    for n in range(t["tach_max"] + 1):
+        f.numeral(str(n), 62 * 0.66, deg(n * 1000), (400, 400), 352, 18,
+                  t["red"] if n * 1000 >= red else t["ink"], 0.74)
+    # x1000r/min above the hub; higher when the trip window is under it
+    f.stamp(t["ink"], f.glyph("x1000r/min", 22 * 400 / 372, 0.95),
+            (400, 268 if swapped() else 222))
+    tach_counters(f)
+    for x in (296, 504):
+        f.screw((x, 404), 8)
+    f.hub((400, 400), 48)
+    out = f.save(folder, "tach_800.png")
+    layout["tach"] = dict(center=[400, 400], sweep_deg=list(TACH_SWEEP), range=[0, top],
+                          red_from=red, needle_length=390, needle_tail=80,
+                          odometer_box=list(ODO_BOX), odometer_cells=ODO_CELLS,
+                          trip_box=list(TRIP_BOX), trip_cells=4)
+    tach_preview(out, t, folder, top, TACH_SWEEP)
+
+
 def build_swapped(t, folder):
     """Speedo at 800 for the centre, tach at 480 for the left."""
     global SS
-    tach_fn = {"classic": classic_tach, "spoon": spoon_tach}.get(t["style"], tachometer)
-    speedo_fn = classic_speedo if t["style"] == "classic" else speedometer
+    tach_fn = {"classic": classic_tach, "spoon": spoon_tach, "si": si_tach}.get(t["style"], tachometer)
+    speedo_fn = {"classic": classic_speedo, "si": si_speedo}.get(t["style"], speedometer)
     passes = (
         (800, 480, tach_fn, {"tach_800.png": "tach_480.png",
                              "tach_800_preview.png": "tach_480_preview.png"}),
@@ -881,6 +1031,9 @@ def build(key):
     elif t["style"] == "spoon":
         spoon_tach(t, folder, layout)
         speedometer(t, folder, layout)
+    elif t["style"] == "si":
+        si_tach(t, folder, layout)
+        si_speedo(t, folder, layout)
     else:
         tachometer(t, folder, layout)
         speedometer(t, folder, layout)

@@ -85,7 +85,8 @@ static lv_obj_t *odo_window;
  * odometer and trip counters. The needle takes the shift-stage and redline
  * colours (and flash) from the settings. The shift light and VTEC badge are
  * on the right display. Geometry per trim is in civic_ek.h. */
-#define CIVIC_ODO_CELLS 7U /* six miles and the tenths */
+#define CIVIC_ODO_CELLS 7U       /* six miles and the tenths */
+#define CIVIC_ODO_MILES_CELLS 6U /* whole miles (the Si) */
 #define CIVIC_TRIP_CELLS 4U
 /* MAINTENANCE REQUIRED: dark green, red once trip A passes what its four
  * drums can show (999.9) until the trip is reset. */
@@ -110,6 +111,8 @@ static struct {
     lv_obj_t *face;
     gauge_needle_t needle;
     civic_drum_t odo[CIVIC_ODO_CELLS];
+    civic_drum_t odo_miles[CIVIC_ODO_MILES_CELLS];
+    bool miles_only;           /* the trim's speedo shows odo_miles */
     civic_drum_t trip[CIVIC_TRIP_CELLS];
     lv_obj_t *lamp;
     int lamp_on; /* -1 until first drawn */
@@ -323,8 +326,21 @@ static void apply_settings_locked(void)
     }
     civic_try_load();
     lv_obj_set_hidden(civic.layer, !civic.active);
-    /* Only the EX speedo prints MAINTENANCE REQUIRED. */
-    lv_obj_set_hidden(civic.lamp, !(civic.swap && civic.trim_index == 0U));
+    /* The speedo's own odometer drums and lamp (the tach keeps seven drums). */
+    const bool miles_only = civic.swap && civic.trim->odo_cells == CIVIC_ODO_MILES_CELLS;
+    if (miles_only != civic.miles_only) {
+        civic.miles_only = miles_only;
+        for (size_t index = 0; index < CIVIC_ODO_CELLS; ++index) {
+            lv_obj_set_hidden(lv_obj_get_parent(civic.odo[index].strip), miles_only);
+        }
+        for (size_t index = 0; index < CIVIC_ODO_MILES_CELLS; ++index) {
+            lv_obj_set_hidden(lv_obj_get_parent(civic.odo_miles[index].strip),
+                              !miles_only);
+        }
+    }
+    lv_obj_set_pos(civic.lamp, civic.trim->lamp_x, civic.trim->lamp_y);
+    lv_obj_set_size(civic.lamp, civic.trim->lamp_w, civic.trim->lamp_h);
+    lv_obj_set_hidden(civic.lamp, !(civic.swap && civic.trim->lamp_w > 0));
     lv_obj_t *const builtin_parts[] = {
         rpm_scale, rpm_needle_hub, gear_caption, gear_label, odo_caption,
         odo_window, vtec_led, shift_led,
@@ -686,8 +702,14 @@ static void civic_counters_update(void)
     /* In millimetres so a mile is exact (1609.344 m), as on the phone. */
     const uint64_t unit_mm = settings.units.distance_km ? 1000000ULL : 1609344ULL;
     const uint64_t odo_tenths_mm = odometer_get_meters() * 10000ULL;
-    drums_set(civic.odo, CIVIC_ODO_CELLS, odo_tenths_mm / unit_mm,
-              (float)(odo_tenths_mm % unit_mm) / (float)unit_mm);
+    if (civic.miles_only) {
+        const uint64_t odo_mm = odo_tenths_mm / 10ULL;
+        drums_set(civic.odo_miles, CIVIC_ODO_MILES_CELLS, odo_mm / unit_mm,
+                  (float)(odo_mm % unit_mm) / (float)unit_mm);
+    } else {
+        drums_set(civic.odo, CIVIC_ODO_CELLS, odo_tenths_mm / unit_mm,
+                  (float)(odo_tenths_mm % unit_mm) / (float)unit_mm);
+    }
     const uint64_t trip_tenths_mm = odometer_get_trip_a_meters() * 10000ULL;
     const uint64_t trip_tenths = trip_tenths_mm / unit_mm;
     drums_set(civic.trip, CIVIC_TRIP_CELLS, trip_tenths,
@@ -725,6 +747,11 @@ static void civic_create(lv_obj_t *screen)
 
     drums_create(civic.odo, CIVIC_ODO_CELLS, CIVIC_EK_ODO_X0, CIVIC_EK_ODO_Y0,
                  CIVIC_EK_ODO_X1, CIVIC_EK_ODO_Y1, true);
+    drums_create(civic.odo_miles, CIVIC_ODO_MILES_CELLS, CIVIC_EK_ODO_X0,
+                 CIVIC_EK_ODO_Y0, CIVIC_EK_ODO_X1, CIVIC_EK_ODO_Y1, false);
+    for (size_t index = 0; index < CIVIC_ODO_MILES_CELLS; ++index) {
+        lv_obj_set_hidden(lv_obj_get_parent(civic.odo_miles[index].strip), true);
+    }
     drums_create(civic.trip, CIVIC_TRIP_CELLS, CIVIC_EK_TRIP_X0, CIVIC_EK_TRIP_Y0,
                  CIVIC_EK_TRIP_X1, CIVIC_EK_TRIP_Y1, true);
     civic.trim_index = 0U;
@@ -734,8 +761,6 @@ static void civic_create(lv_obj_t *screen)
     /* Drawn last so it passes over the printed hub and the counters. */
     civic.lamp = lv_obj_create(civic.layer);
     lv_obj_remove_style_all(civic.lamp);
-    lv_obj_set_pos(civic.lamp, CIVIC_EK_LAMP_X, CIVIC_EK_LAMP_Y);
-    lv_obj_set_size(civic.lamp, CIVIC_EK_LAMP_W, CIVIC_EK_LAMP_H);
     lv_obj_set_style_radius(civic.lamp, 3, LV_PART_MAIN);
     lv_obj_set_style_bg_opa(civic.lamp, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_border_width(civic.lamp, 1, LV_PART_MAIN);
