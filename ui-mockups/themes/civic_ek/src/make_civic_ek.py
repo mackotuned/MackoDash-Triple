@@ -2,7 +2,7 @@
 Civic EK cluster faces, split across the three round screens, in four
 trims that share one layout:
 
-  center 800 : tachometer, drum odometer and trip below the hub
+  center 800 : tachometer, drum trip above the hub and odometer below
   left   480 : speedometer (MPH)
   right  480 : fuel (left) and coolant temperature (right), as in the EK pod
 
@@ -58,7 +58,7 @@ TRIMS = {
                band=(96, 99, 172), red=(226, 86, 58), ink=(242, 242, 238),
                needle=(238, 238, 234), tach_max=8, red_from=7000, speedo_max=120),
     "si": dict(name="Si", style="classic", face=WOVEN, texture="woven", band=None,
-               red=CLASSIC_RED, ink=CLASSIC_WHITE, needle=(236, 92, 40),
+               red=CLASSIC_RED, ink=CLASSIC_WHITE, needle=CLASSIC_RED,
                tach_max=9, red_from=8000, speedo_max=160, badge="si"),
     "type_r": dict(name="Type R", style="classic", face=WOVEN, texture="woven", band=None,
                    red=CLASSIC_RED, ink=CLASSIC_WHITE, needle=(255, 204, 0),
@@ -77,10 +77,21 @@ if not os.path.exists(MICRO):
 BLACK = "C:/Windows/Fonts/ariblk.ttf"
 LOGOS = os.path.join(HERE, "logos")
 
-# Drum counters (center screen): the odometer's six drums above the hub, the
-# trip's four below it (the last is the white tenths drum).
-ODO_BOX = (304, 282, 496, 328)
-TRIP_BOX = (340, 488, 460, 526)
+# Drum counters (center screen), as on the EK speedo: the trip's four drums
+# above the hub, the odometer's seven below it (six miles and a tenths
+# drum); each ends in the white tenths drum. MPH and, on the EX, the
+# MAINTENANCE REQUIRED lamp print sit under the odometer.
+# Proportions measured from a US EX speedo photo, scaled to a 400 px face
+# radius: the windows, mph, MAINTENANCE REQUIRED and its lamp in front.
+TRIP_BOX = (288, 268, 512, 318)
+ODO_BOX = (267, 494, 533, 540)
+ODO_CELLS = 7
+MPH_Y = 588
+MPH_WIDTH = 121
+MAINTENANCE_Y = (699, 724)
+MAINTENANCE_CAP = 17
+MAINTENANCE_WIDTH = 238
+LAMP_SIZE = (22, 14)  # drawn (and lit) by the firmware
 
 
 def polar(c, r, deg):
@@ -307,7 +318,7 @@ class Face:
         curve = np.array([1 - math.sin(math.pi * (i + 0.5) / h) ** 0.9 for i in range(h)], np.float32)
         for i in range(cells):
             left, right = int(self.s(x0 + i * width)), int(self.s(x0 + (i + 1) * width))
-            fill = (226, 226, 220) if white_last and i == cells - 1 else (14, 14, 15)
+            fill = (196, 196, 190) if white_last and i == cells - 1 else (14, 14, 15)
             d.rectangle([left, int(self.s(y0)), right, int(self.s(y0)) + h], fill=fill)
             shade = gray(np.repeat((curve * 210)[:, None], right - left, axis=1))
             region = self.img.crop((left, int(self.s(y0)), right, int(self.s(y0)) + h))
@@ -346,9 +357,9 @@ def swapped():
 
 
 def tach_counters(f):
-    """Odometer above the hub, trip below, on the tach (normal layout)."""
+    """Trip above the hub, odometer below, on the tach (normal layout)."""
     if not swapped():
-        f.drum_window(ODO_BOX, 6, False)
+        f.drum_window(ODO_BOX, ODO_CELLS, True)
         f.drum_window(TRIP_BOX, 4, True)
 
 
@@ -357,8 +368,59 @@ def speedo_counters(f):
     are in 800 px, the speedo is designed at 480."""
     if swapped():
         k = 480 / 800
-        f.drum_window(tuple(v * k for v in ODO_BOX), 6, False)
+        f.drum_window(tuple(v * k for v in ODO_BOX), ODO_CELLS, True)
         f.drum_window(tuple(v * k for v in TRIP_BOX), 4, True)
+
+
+KMH_INK = (168, 170, 178)  # the light inner km/h print
+SOFT_INK = (196, 198, 202)  # quieter print (MAINTENANCE REQUIRED)
+KMH_TRIMS = ("EX",)  # the US EX speedo carries it
+
+
+def kmh_scale(f, t, deg, top_mph):
+    """Inner km/h scale in light print, as on the EX and Si: a small square
+    mark every 20 km/h with its number just inside, and km/h under the top.
+    deg maps mph to the face angle; the radii are a US EX photo's."""
+    if t["name"] not in KMH_TRIMS:
+        return
+    c = (240, 240)
+    kmh = 20
+    while kmh * 0.621371 <= top_mph:
+        a = deg(kmh * 0.621371)
+        x, y = polar(c, 146, a)
+
+        def mark(d, x=x, y=y):
+            h = f.s(2.2)
+            d.rectangle([f.s(x) - h, f.s(y) - h, f.s(x) + h, f.s(y) + h], fill=255)
+        f.ink(KMH_INK, mark, soften=0.2)
+        f.numeral(str(kmh), 9.5, a, c, 138, 0, KMH_INK, 0.74 if kmh < 100 else 0.66)
+        kmh += 20
+    f.stamp(KMH_INK, f.glyph("km/h", 9.5, 0.95), (240, 140))
+
+
+def speedo_labels(f, t, mph_text):
+    """MPH under the odometer (or under the hub without counters), and on
+    the EX the MAINTENANCE REQUIRED print below it with room for its lamp
+    in front, as on the US EX. Positions are in 800 px when swapped."""
+    if not swapped():
+        mph_text(300)
+        return
+    k = 480 / 800
+    mph_text(MPH_Y * k)
+    if t["style"] != "ex":
+        return
+    cap = MAINTENANCE_CAP * k
+    natural = f.glyph("MAINTENANCE", cap).width / f.s(1)
+    squeeze = MAINTENANCE_WIDTH * k / natural
+    text_w = MAINTENANCE_WIDTH * k
+    lamp_w, gap = LAMP_SIZE[0] * k, 10 * k
+    left = 240 - (lamp_w + gap + text_w) / 2
+    text_x = left + lamp_w + gap + text_w / 2
+    for word, y in zip(("MAINTENANCE", "REQUIRED"), MAINTENANCE_Y):
+        f.stamp(SOFT_INK, f.glyph(word, cap, squeeze), (text_x, y * k))
+    lamp_x0 = left / k
+    print("maintenance lamp (800 px): x0 %.0f y0 %.0f size %d x %d" % (
+        lamp_x0, sum(MAINTENANCE_Y) / 2 - LAMP_SIZE[1] / 2, *LAMP_SIZE))
 
 
 def needle(img, c, length, tail, deg, width, color):
@@ -436,7 +498,7 @@ def tachometer(t, folder, layout):
     out = f.save(folder, "tach_800.png")
     layout["tach"] = dict(center=[400, 400], sweep_deg=list(TACH_SWEEP), range=[0, top],
                           red_from=t["red_from"], needle_length=390, needle_tail=80,
-                          odometer_box=list(ODO_BOX), odometer_cells=6,
+                          odometer_box=list(ODO_BOX), odometer_cells=ODO_CELLS,
                           trip_box=list(TRIP_BOX), trip_cells=4)
     tach_preview(out, t, folder, top, TACH_SWEEP)
 
@@ -445,7 +507,7 @@ def tach_preview(out, t, folder, top, sweep):
     k = out.width / 800
     preview = out.copy()
     if not swapped():
-        preview = drum_digits(preview, ODO_BOX, "052724", False, 35, 0.5)
+        preview = drum_digits(preview, ODO_BOX, "1416128", True, 35, 0.5)
         preview = drum_digits(preview, TRIP_BOX, "0127", True, 29, 0.5)
     preview = needle(preview, (400 * k, 400 * k), 390 * k, 80 * k, angle(3000, top, sweep), 20 * k,
                      t["needle"])
@@ -456,8 +518,8 @@ def speedo_preview(out, t, folder, length, tail, deg, width):
     k = out.width / 480
     preview = out.copy()
     if swapped():
-        preview = drum_digits(preview, ODO_BOX, "052724", False, 35, 0.5)
-        preview = drum_digits(preview, TRIP_BOX, "0127", True, 29, 0.5)
+        preview = drum_digits(preview, ODO_BOX, "1416128", True, 40, 0.5)
+        preview = drum_digits(preview, TRIP_BOX, "0127", True, 40, 0.5)
     preview = needle(preview, (240 * k, 240 * k), length * k, tail * k, deg, width * k, t["needle"])
     preview.save(os.path.join(folder, out_name("speedo_480_preview.png")))
 
@@ -475,17 +537,25 @@ def speedometer(t, folder, layout):
             f.tick(c, 241, 218, deg, 3, t["ink"])
         else:
             f.tick(c, 241, 227, deg, 2.2, t["ink"])
-    numeral = 34 if top <= 140 else 30
+    # The EX prints its mph numbers a little smaller than the Spoon.
+    numeral = (30 if t["style"] == "ex" else 34) if top <= 140 else 30
     for mph in range(0, top + 1, 20):
-        f.numeral(str(mph), numeral * 0.66, angle(mph, top, SPEEDO_SWEEP), (240, 240), 210, 10, t["ink"],
+        f.numeral(str(mph), numeral * 0.66, angle(mph, top, SPEEDO_SWEEP), (240, 240), 210, 4, t["ink"],
                   0.74 if mph < 100 else 0.64)
-    f.text((240, 140 if swapped() else 162), "MPH", 20, t["ink"])
+    kmh_scale(f, t, lambda v: angle(v, top, SPEEDO_SWEEP), top)
     speedo_counters(f)
+    def mph(y):
+        if t["style"] == "ex" and swapped():
+            natural = f.glyph("mph", 15).width / f.s(1)
+            f.stamp(t["ink"], f.glyph("mph", 15, MPH_WIDTH * 0.6 / natural), (240, y))
+        else:
+            f.text((240, y), "MPH", 20, t["ink"])
+    speedo_labels(f, t, mph)
     if t.get("badge"):
         badge(f, t["badge"], (240, 392))
-    for x in (172, 308):
-        f.screw((x, 248), 6)
-    f.hub((240, 240), 26)
+    for x in (165, 315):
+        f.screw((x, 240), 7)
+    f.hub((240, 240), 36)
     out = f.save(folder, "speedo_480.png")
     layout["speedo"] = dict(center=[240, 240], sweep_deg=list(SPEEDO_SWEEP), range=[0, top],
                             needle_length=234, needle_tail=50)
@@ -629,7 +699,7 @@ def classic_tach(t, folder, layout):
     out = f.save(folder, "tach_800.png")
     layout["tach"] = dict(center=[400, 400], sweep_deg=list(CLASSIC_SWEEP), range=[0, top],
                           red_from=t["red_from"], needle_length=364, needle_tail=44,
-                          odometer_box=list(ODO_BOX), odometer_cells=6,
+                          odometer_box=list(ODO_BOX), odometer_cells=ODO_CELLS,
                           trip_box=list(TRIP_BOX), trip_cells=4)
     tach_preview(out, t, folder, top, CLASSIC_SWEEP)
 
@@ -690,8 +760,9 @@ def classic_speedo(t, folder, layout):
             f.tick(c, R, R - 14 * k, deg(v), 3.2 * k, t["ink"])
     for v in range(0, top + 1, 20):
         f.numeral(str(v), 34 * k, deg(v), (240, 240), R - 34 * k, 12 * k, t["ink"], 0.74 if v < 100 else 0.66)
-    f.stamp(t["ink"], f.glyph("mph", 26 * k, 0.95), (240, 142 if swapped() else 240 + 120 * k))
+    kmh_scale(f, t, deg, top)
     speedo_counters(f)
+    speedo_labels(f, t, lambda y: f.stamp(t["ink"], f.glyph("mph", 26 * k, 0.95), (240, y)))
     badge(f, t["badge"], (240, 402))
     f.hub((240, 240), 30)
     out = f.save(folder, "speedo_480.png")
@@ -763,7 +834,7 @@ def spoon_tach(t, folder, layout):
     out = f.save(folder, "tach_800.png")
     layout["tach"] = dict(center=[400, 400], sweep_deg=list(TACH_SWEEP), range=[0, top],
                           red_from=t["red_from"], needle_length=390, needle_tail=80,
-                          odometer_box=list(ODO_BOX), odometer_cells=6,
+                          odometer_box=list(ODO_BOX), odometer_cells=ODO_CELLS,
                           trip_box=list(TRIP_BOX), trip_cells=4)
     tach_preview(out, t, folder, top, TACH_SWEEP)
 

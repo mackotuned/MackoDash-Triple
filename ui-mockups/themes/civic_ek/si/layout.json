@@ -1,7 +1,7 @@
 {
   "note": "angles in degrees clockwise from 12 o'clock",
   "trim": "Si",
-  "needle_rgb": "EC5C28",
+  "needle_rgb": "E81E1E",
   "tach": {
     "center": [
       400,
@@ -19,17 +19,17 @@
     "needle_length": 364,
     "needle_tail": 44,
     "odometer_box": [
-      304,
-      282,
-      496,
-      328
+      267,
+      494,
+      533,
+      540
     ],
-    "odometer_cells": 6,
+    "odometer_cells": 7,
     "trip_box": [
-      340,
-      488,
-      460,
-      526
+      288,
+      268,
+      512,
+      318
     ],
     "trip_cells": 4
   },

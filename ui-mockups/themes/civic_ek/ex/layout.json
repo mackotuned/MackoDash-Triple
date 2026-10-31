@@ -19,17 +19,17 @@
     "needle_length": 390,
     "needle_tail": 80,
     "odometer_box": [
-      304,
-      282,
-      496,
-      328
+      267,
+      494,
+      533,
+      540
     ],
-    "odometer_cells": 6,
+    "odometer_cells": 7,
     "trip_box": [
-      340,
-      488,
-      460,
-      526
+      288,
+      268,
+      512,
+      318
     ],
     "trip_cells": 4
   },
