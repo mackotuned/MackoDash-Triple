@@ -46,7 +46,7 @@ typedef enum {
     CLUSTER_THEME_CLASSIC = 0,
     CLUSTER_THEME_GRAPHITE,
     /* Themes from here on load their art from the SD cards (sd_themes/). */
-    CLUSTER_THEME_CIVIC_EK, /* one layout in four trims, see civic_trim */
+    CLUSTER_THEME_CIVIC_EK, /* one layout in five trims, see civic_trim */
     CLUSTER_THEME_COUNT,
 } cluster_theme_t;
 
@@ -124,6 +124,7 @@ typedef enum {
     CLUSTER_CIVIC_TRIM_SI,
     CLUSTER_CIVIC_TRIM_TYPE_R,
     CLUSTER_CIVIC_TRIM_SPOON,
+    CLUSTER_CIVIC_TRIM_RD1,
     CLUSTER_CIVIC_TRIM_COUNT,
 } cluster_civic_trim_t;
 

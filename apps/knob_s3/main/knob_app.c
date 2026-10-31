@@ -73,6 +73,7 @@ ASSET(main_0_themes); ASSET(main_1_rec); ASSET(main_2_air);
 ASSET(main_3_climate); ASSET(main_4_bright);
 ASSET(theme_0_classic); ASSET(theme_1_graphite); ASSET(theme_2_ek_ex);
 ASSET(theme_3_ek_si); ASSET(theme_4_ek_type_r); ASSET(theme_5_ek_spoon);
+ASSET(theme_6_ek_rd1);
 ASSET(rec_idle); ASSET(rec_active);
 ASSET(air_0_all); ASSET(air_1_front); ASSET(air_2_rear); ASSET(air_3_fl);
 ASSET(air_4_fr); ASSET(air_5_rl); ASSET(air_6_rr); ASSET(air_7_back);
@@ -153,6 +154,7 @@ static const page_t MAIN_PAGES[MAIN_COUNT] = {
 static const themed_asset_t THEME_ASSETS[CLUSTER_KNOB_THEME_STOP_COUNT] = {
     THEMED(theme_0_classic), THEMED(theme_1_graphite), THEMED(theme_2_ek_ex),
     THEMED(theme_3_ek_si), THEMED(theme_4_ek_type_r), THEMED(theme_5_ek_spoon),
+    THEMED(theme_6_ek_rd1),
 };
 static const themed_asset_t RECORD_ASSETS[2] = {
     THEMED(rec_idle), THEMED(rec_active),

@@ -466,6 +466,7 @@ THEME_STOPS = [
     ("ek_si", "EK SI", "civic_ek/si/tach_800_preview.png"),
     ("ek_type_r", "EK TYPE R", "civic_ek/type_r/tach_800_preview.png"),
     ("ek_spoon", "EK SPOON", "civic_ek/spoon/tach_800_preview.png"),
+    ("ek_rd1", "EK RD1", "civic_ek/rd1/tach_800_preview.png"),
 ]
 THUMB_D, THUMB_Y = 96, 96
 

@@ -52,6 +52,8 @@ SPEEDO_SWEEP = (-128, 128)   # degrees clockwise from 12 o'clock
 TACH_SWEEP = (-125, 125)
 
 WOVEN = ((26, 26, 28), (11, 11, 12))
+BLACK = "C:/Windows/Fonts/ariblk.ttf"  # badges; slanted, the RD1's numerals and mph
+SANS = "C:/Windows/Fonts/arial.ttf"  # the EX's plain lower-case mph
 CLASSIC_WHITE = (236, 236, 231)
 CLASSIC_RED = (232, 30, 30)
 SI_RED = (236, 46, 34)  # the Si cluster's needles and logo
@@ -61,6 +63,12 @@ TRIMS = {
     "ex": dict(name="EX", style="ex", face=((64, 64, 69), (38, 38, 42)), texture="grain",
                band=(96, 99, 172), red=(226, 86, 58), ink=(242, 242, 238),
                needle=(238, 238, 234), tach_max=8, red_from=7000, speedo_max=120),
+    # RD1: the EX in every detail, with the orange bands of the RD1 CR-V
+    # cluster in place of the blue, and its red redline.
+    "rd1": dict(name="RD1", style="ex", face=((64, 64, 69), (38, 38, 42)), texture="grain",
+                band=(236, 92, 36), red=(206, 30, 30), ink=(242, 242, 238),
+                needle=(238, 238, 234), tach_max=8, red_from=7000, speedo_max=120,
+                numeral_face=BLACK, numeral_italic=0.2, numeral_scale=1.2, red_dots=(6750, 8050)),
     # The US Si cluster, from photos of a real one.
     "si": dict(name="Si", style="si", face=((46, 46, 50), (27, 27, 30)), texture="dots", band=None,
                red=SI_RED, ink=CLASSIC_WHITE, needle=SI_RED,
@@ -79,7 +87,6 @@ MICRO = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "Windows",
                      "Microgramma D Extended Bold.otf")
 if not os.path.exists(MICRO):
     MICRO = "C:/Windows/Fonts/bahnschrift.ttf"
-BLACK = "C:/Windows/Fonts/ariblk.ttf"
 LOGOS = os.path.join(HERE, "logos")
 
 # Drum counters (center screen), as on the EK speedo: the trip's four drums
@@ -267,9 +274,14 @@ class Face:
         layer = layer.filter(ImageFilter.GaussianBlur(SS * 0.35))
         self.img = Image.composite(Image.new("RGB", self.img.size, color), self.img, layer)
 
-    def numeral(self, txt, cap, deg, center, r_in, gap, color, squeeze=0.74):
-        """A numeral whose nearest edge sits gap inside r_in, whatever its width."""
-        m = self.glyph(txt, cap, squeeze)
+    def numeral(self, txt, cap, deg, center, r_in, gap, color, squeeze=0.74, face=None):
+        """A numeral whose nearest edge sits gap inside r_in, whatever its width.
+        With a face, the trim's numeral_scale and numeral_italic apply."""
+        if face:
+            m = self.glyph(txt, cap * self.t.get("numeral_scale", 1.0), 0.92,
+                           self.t.get("numeral_italic", 0.0), face=face)
+        else:
+            m = self.glyph(txt, cap, squeeze)
         a = math.radians(deg)
         w, h = m.width / SS, m.height / SS
         ext = abs(w / 2 * math.sin(a)) + abs(h / 2 * math.cos(a))
@@ -394,7 +406,7 @@ def speedo_counters(f):
 
 KMH_INK = (168, 170, 178)  # the light inner km/h print
 SOFT_INK = (196, 198, 202)  # quieter print (MAINTENANCE REQUIRED)
-KMH_TRIMS = ("EX",)  # the US EX speedo carries it
+KMH_TRIMS = ("EX", "RD1")  # the US EX speedo carries it
 
 
 def kmh_scale(f, t, deg, top_mph):
@@ -491,7 +503,37 @@ def drum_digits(img, box, text, white_last, px, rolling):
     return img
 
 
-EX_BAND_IN = 380  # the EX tach's blue and orange band, 399 to here (800 px)
+# The US EX: a thick band at the rim, every tick the same width and lying
+# on the band, exactly its depth. The speedo's band runs on past 120 mph.
+EX_BAND_IN = 380      # tach band, 399 to here (800 px)
+EX_SPEEDO_BAND = (239, 226)
+EX_SPEEDO_TOP_DEG = 110  # where 120 mph sits; the band still ends at 128
+
+
+def red_dots(f, t, rpm0, rpm1, deg):
+    """The RD1's redline halftone: red dots on a staggered grid inside the
+    band from rpm0 to rpm1, full size by the band and shrinking away toward
+    the hub and at the low-rpm end."""
+    r_out, r_in, pitch = EX_BAND_IN - 4, EX_BAND_IN - 128, 9.0
+    a0, a1 = deg(rpm0), deg(rpm1)
+
+    def dots(d):
+        y = 400 - r_out - pitch
+        row = 0
+        while y < 400 + r_out:
+            x = 400 + (pitch / 2 if row % 2 else 0)
+            while x < 400 + r_out:
+                r = math.hypot(x - 400, y - 400)
+                a = math.degrees(math.atan2(x - 400, 400 - y))
+                if r_in <= r <= r_out and a0 <= a <= a1:
+                    fade = min(1.0, (r - r_in) / (0.45 * (r_out - r_in)), (a - a0) / 6.0)
+                    size = 2.4 * fade
+                    if size > 0.5:
+                        d.ellipse([f.s(x - size), f.s(y - size), f.s(x + size), f.s(y + size)], fill=255)
+                x += pitch
+            y += pitch * 0.87
+            row += 1
+    f.ink(t["red"], dots, soften=0.2)
 
 
 def tachometer(t, folder, layout):
@@ -500,23 +542,21 @@ def tachometer(t, folder, layout):
     a_red = angle(t["red_from"], top, TACH_SWEEP)
     f.band(c, 399, EX_BAND_IN, TACH_SWEEP[0], a_red, t["band"])
     f.band(c, 399, EX_BAND_IN, a_red, TACH_SWEEP[1], t["red"])
-    # ticks every 500 rpm from the band's outer edge, never past it
-    for rpm in range(0, t["red_from"], 500):
-        deg = angle(rpm, top, TACH_SWEEP)
-        if rpm % 1000 == 0:
-            f.tick(c, 399, 360, deg, 5.5, t["ink"])
-        else:
-            f.tick(c, 399, 372, deg, 4, t["ink"])
+    for rpm in range(0, top + 1, 500):
+        f.tick(c, 399, EX_BAND_IN, angle(rpm, top, TACH_SWEEP), 5, t["ink"])
+    if t.get("red_dots"):
+        red_dots(f, t, *t["red_dots"], lambda rpm: angle(rpm, top, TACH_SWEEP))
     numeral = 62 if t["tach_max"] < 10 else 54
     for n in range(1, t["tach_max"]):
         deg = angle(n * 1000, top, TACH_SWEEP)
-        f.numeral(str(n), numeral * 0.66, deg, (400, 400), 360, 8, t["ink"],
-                  0.74 if n < 10 else 0.62)
+        f.numeral(str(n), numeral * 0.66, deg, (400, 400), EX_BAND_IN, 10, t["ink"],
+                  0.74 if n < 10 else 0.62, face=t.get("numeral_face"))
     # the 0 and the last numeral tuck under the ends of the band
     f.numeral("0", numeral * 0.66, TACH_SWEEP[0] - SI_ZERO_PAST, (400, 400),
-              EX_BAND_IN, 0, t["ink"])
+              EX_BAND_IN, 0, t["ink"], face=t.get("numeral_face"))
     f.numeral(str(t["tach_max"]), numeral * 0.66, TACH_SWEEP[1] + SI_ZERO_PAST, (400, 400),
-              EX_BAND_IN, 0, t["ink"], 0.74 if t["tach_max"] < 10 else 0.62)
+              EX_BAND_IN, 0, t["ink"], 0.74 if t["tach_max"] < 10 else 0.62,
+              face=t.get("numeral_face"))
     f.stamp(t["ink"], f.glyph("x1000r/min", 22 * 400 / 372, 0.95), (400, 222))
     tach_counters(f)
     for x in (296, 504):
@@ -556,13 +596,19 @@ def speedometer(t, folder, layout):
     f = Face(480, t)
     c, top = f.c, t["speedo_max"]
     ex = t["style"] == "ex"
-    if ex:  # ticks from the band's outer edge, never past it
-        f.band(c, 239, 227, SPEEDO_SWEEP[0], SPEEDO_SWEEP[1], t["band"])
-        rim, lengths = 239, (25, 20, 15)
+    sweep = (SPEEDO_SWEEP[0], EX_SPEEDO_TOP_DEG) if ex else SPEEDO_SWEEP
+    if ex:
+        f.band(c, *EX_SPEEDO_BAND, SPEEDO_SWEEP[0], SPEEDO_SWEEP[1], t["band"])
+        per_mph = (sweep[1] - sweep[0]) / top
+        mph = 0
+        while sweep[0] + mph * per_mph <= SPEEDO_SWEEP[1] + 0.5:
+            f.tick(c, *EX_SPEEDO_BAND, angle(mph, top, sweep), 3, t["ink"])
+            mph += 5
+        rim, lengths = EX_SPEEDO_BAND[1], (0, 0, 0)
     else:
         rim, lengths = 241, (31, 23, 14)
-    for mph in range(0, top + 1, 5):
-        deg = angle(mph, top, SPEEDO_SWEEP)
+    for mph in range(0, top + 1, 5) if not ex else ():
+        deg = angle(mph, top, sweep)
         if mph % 20 == 0:
             f.tick(c, rim, rim - lengths[0], deg, 4, t["ink"])
         elif mph % 10 == 0:
@@ -572,21 +618,19 @@ def speedometer(t, folder, layout):
     # The EX prints its mph numbers a little smaller than the Spoon.
     numeral = (30 if ex else 34) if top <= 140 else 30
     r_num = rim - lengths[0]
-    for mph in range(20 if ex else 0, top if ex else top + 1, 20):
-        f.numeral(str(mph), numeral * 0.66, angle(mph, top, SPEEDO_SWEEP), (240, 240), r_num,
-                  3 if ex else 4, t["ink"], 0.74 if mph < 100 else 0.64)
-    if ex:  # the 0 and the top speed tuck under the ends of the band
+    for mph in range(20 if ex else 0, top + 1, 20):
+        f.numeral(str(mph), numeral * 0.66, angle(mph, top, sweep), (240, 240), r_num,
+                  6 if ex else 4, t["ink"], 0.74 if mph < 100 else 0.64, face=t.get("numeral_face"))
+    if ex:  # the 0 tucks under the start of the band
         f.numeral("0", numeral * 0.66, SPEEDO_SWEEP[0] - SI_ZERO_PAST, (240, 240),
-                  227, 0, t["ink"])
-        f.numeral(str(top), numeral * 0.66, SPEEDO_SWEEP[1] + SI_ZERO_PAST + 3, (240, 240),
-                  222, 0, t["ink"], 0.74 if top < 100 else 0.64)  # wide, so a little further
-    kmh_scale(f, t, lambda v: angle(v, top, SPEEDO_SWEEP), top)
+                  EX_SPEEDO_BAND[1], 0, t["ink"], face=t.get("numeral_face"))
+    kmh_scale(f, t, lambda v: angle(v, top, sweep), top)
     speedo_counters(f)
     def mph(y):
-        if t["style"] == "ex" and swapped():
-            f.stamp(t["ink"], f.glyph("mph", 15, 0.9, thin=LIGHT), (240, y))
-        elif t["style"] == "ex":
-            f.stamp(t["ink"], f.glyph("MPH", 20 * 0.66, 0.74, thin=LIGHT), (240, y))
+        if t["style"] == "ex":  # plain sans, or the trim's own (RD1: bold italic)
+            face = t.get("numeral_face", SANS)
+            cap = (14 if swapped() else 12) * t.get("numeral_scale", 1.0)
+            f.stamp(t["ink"], f.glyph("mph", cap, 1.0, t.get("numeral_italic", 0.0), face=face), (240, y))
         else:
             f.text((240, y), "MPH", 20, t["ink"])
     speedo_labels(f, t, mph)
@@ -596,9 +640,9 @@ def speedometer(t, folder, layout):
         f.screw((x, 240), 7)
     f.hub((240, 240), 36)
     out = f.save(folder, "speedo_480.png")
-    layout["speedo"] = dict(center=[240, 240], sweep_deg=list(SPEEDO_SWEEP), range=[0, top],
+    layout["speedo"] = dict(center=[240, 240], sweep_deg=list(sweep), range=[0, top],
                             needle_length=234, needle_tail=50)
-    speedo_preview(out, t, folder, 234, 50, angle(45, top, SPEEDO_SWEEP), 13)
+    speedo_preview(out, t, folder, 234, 50, angle(45, top, sweep), 13)
 
 
 def fuel_temp(t, folder, layout):

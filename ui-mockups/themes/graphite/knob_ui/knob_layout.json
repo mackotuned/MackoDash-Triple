@@ -134,6 +134,10 @@
       {
         "id": "ek_spoon",
         "image": "theme_5_ek_spoon"
+      },
+      {
+        "id": "ek_rd1",
+        "image": "theme_6_ek_rd1"
       }
     ]
   },

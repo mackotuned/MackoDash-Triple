@@ -102,7 +102,7 @@ typedef enum {
 /* The knob cycles every theme, each Civic EK trim a stop of its own:
  * Classic, Graphite, then the trims in cluster_civic_trim_t order. */
 #define CLUSTER_KNOB_THEME_STOP_CIVIC_EK 2
-#define CLUSTER_KNOB_THEME_STOP_COUNT 6
+#define CLUSTER_KNOB_THEME_STOP_COUNT 7
 
 typedef enum {
     CLUSTER_DISPLAY_LEFT = 0,

@@ -7,7 +7,7 @@
 extern "C" {
 #endif
 
-/* Civic EK SD theme: one layout in four trims (cluster_civic_trim_t order).
+/* Civic EK SD theme: one layout in five trims (cluster_civic_trim_t order).
  * Each trim's faces are in sd_themes/<folder>/; the numbers below are its
  * ui-mockups/themes/civic_ek/<trim>/layout.json (degrees clockwise from 12).
  * The art is made by ui-mockups/themes/civic_ek/src/make_civic_ek.py. */
@@ -27,12 +27,13 @@ typedef struct {
     bool unleaded_label;
 } civic_ek_trim_t;
 
-#define CIVIC_EK_TRIM_COUNT 4U
+#define CIVIC_EK_TRIM_COUNT 5U
 
 static const civic_ek_trim_t civic_ek_trims[CIVIC_EK_TRIM_COUNT] = {
-    /* EX: white needles, 8k tach, 120 mph, the lamp in front of its print */
+    /* EX: white needles, 8k tach, 120 mph short of the band's end (at 110
+     * degrees), the lamp in front of its print */
     {"civic_ek_ex", 0xEEEEEAU, 8000.0f, -125.0f, 250.0f, 390.0f, 80.0f,
-     120.0f, -128.0f, 256.0f, 234.0f, 50.0f, 7U, 265, 704, 22, 14, true},
+     120.0f, -128.0f, 238.0f, 234.0f, 50.0f, 7U, 265, 704, 22, 14, true},
     /* Si (US): orange-red needles with long tails, 9k tach, 140 mph, six
      * whole-mile drums, a small lamp left of REQUIRED, the Si logo where
      * the EX prints UNLEADED FUEL ONLY */
@@ -44,6 +45,9 @@ static const civic_ek_trim_t civic_ek_trims[CIVIC_EK_TRIM_COUNT] = {
     /* Spoon: green needles, 11k tach, 160 mph */
     {"civic_ek_spoon", 0x78E23CU, 11000.0f, -125.0f, 250.0f, 390.0f, 80.0f,
      160.0f, -128.0f, 256.0f, 234.0f, 50.0f, 7U, 0, 0, 0, 0, true},
+    /* RD1: the EX with orange bands */
+    {"civic_ek_rd1", 0xEEEEEAU, 8000.0f, -125.0f, 250.0f, 390.0f, 80.0f,
+     120.0f, -128.0f, 238.0f, 234.0f, 50.0f, 7U, 265, 704, 22, 14, true},
 };
 
 static inline const civic_ek_trim_t *civic_ek_trim(uint8_t trim)
