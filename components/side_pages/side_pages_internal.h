@@ -107,3 +107,11 @@ void civic_page_refresh_boost(void);
 void civic_page_update(const cluster_vehicle_fast_t *vehicle);
 /* Engine settings: shift colours, redline flash, VTEC point. */
 void civic_page_apply_settings(const cluster_left_settings_t *settings);
+
+/* ---- Audi B6 (SD theme) ----------------------------------------------------- */
+
+/* Tach on the left display, speedometer on the right, LCDs under each. */
+lv_obj_t *audi_page_create(cluster_display_target_t display);
+void audi_page_set_face(const uint8_t *pixels);
+void audi_page_refresh_boost(void);
+void audi_page_update(const cluster_vehicle_fast_t *vehicle);

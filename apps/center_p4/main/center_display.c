@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "air_overlay.h"
+#include "audi_dis.h"
 #include "climate_overlay.h"
 #include "theme_service.h"
 #include "bsp/display.h"
@@ -261,6 +262,11 @@ static void tach_set_rpm(uint16_t rpm)
         civic_set_rpm(rpm, flash_on);
         return;
     }
+    if (settings.appearance.theme == CLUSTER_THEME_AUDI_B6) {
+        tach.rpm = rpm;
+        tach.valid = true;
+        return;
+    }
     if (rpm > RPM_SCALE_MAX) rpm = RPM_SCALE_MAX;
     const uint32_t rgb = flash_on ? tach_color_for_rpm(rpm) : REDLINE_DIM_RGB;
 
@@ -308,6 +314,8 @@ static void apply_settings_locked(void)
     const size_t theme = graphite ? CLUSTER_THEME_GRAPHITE
                                   : CLUSTER_THEME_CLASSIC;
     civic.active = settings.appearance.theme == CLUSTER_THEME_CIVIC_EK;
+    const bool audi = settings.appearance.theme == CLUSTER_THEME_AUDI_B6;
+    audi_dis_set_active(audi);
     const uint8_t trim = settings.screen_layout.civic_trim;
     const bool swap = settings.screen_layout.civic_swap;
     if (trim != civic.trim_index || swap != civic.swap) {
@@ -347,23 +355,23 @@ static void apply_settings_locked(void)
     };
     for (size_t index = 0; index < sizeof(builtin_parts) / sizeof(builtin_parts[0]);
          ++index) {
-        lv_obj_set_hidden(builtin_parts[index], civic.active);
+        lv_obj_set_hidden(builtin_parts[index], civic.active || audi);
     }
 
     for (size_t index = 0; index < CLUSTER_THEME_BUILTIN_COUNT; ++index) {
         center_ui_theme_image_set_active(tach_backgrounds[index],
-                                         !civic.active && index == theme);
+                                         !civic.active && !audi && index == theme);
     }
     air_overlay_set_theme(theme);
     climate_overlay_set_theme(theme);
-    center_ui_face_set_visible(!graphite);
-    lv_obj_set_hidden(rpm_needle, graphite);
-    lv_obj_set_hidden(rpm_needle_hub, graphite);
+    center_ui_face_set_visible(!graphite && !audi);
+    lv_obj_set_hidden(rpm_needle, graphite || audi);
+    lv_obj_set_hidden(rpm_needle_hub, graphite || audi);
     for (size_t index = 0; index < RPM_GLOW_LAYER_COUNT; ++index) {
         lv_obj_t *glow = rpm_glow_layers[index];
         const lv_coord_t diameter = graphite ? 702
                                              : classic_glow_diameters[index];
-        lv_obj_set_hidden(glow, civic.active || (graphite && index != 0U));
+        lv_obj_set_hidden(glow, civic.active || audi || (graphite && index != 0U));
         lv_obj_set_size(glow, diameter, diameter);
         lv_arc_set_bg_angles(glow, graphite ? 135 : 140, graphite ? 45 : 40);
         lv_obj_set_style_arc_width(glow, graphite ? 26 : 10, LV_PART_INDICATOR);
@@ -495,6 +503,7 @@ static void status_update(lv_timer_t *timer)
         apply_settings_locked();
     }
     civic_try_load();
+    audi_dis_try_load();
     if (!atomic_load_explicit(&display_ready, memory_order_acquire)) return;
 
     vehicle_fast_state_t vehicle;
@@ -519,9 +528,10 @@ static void status_update(lv_timer_t *timer)
     if (civic.active) civic_counters_update();
 
     char digit[4];
-    center_ui_label_set_text(
-        gear_label, gear_text(&hondata, &vehicle, diagnostics.live_data,
-                              digit, sizeof(digit)));
+    const char *gear = gear_text(&hondata, &vehicle, diagnostics.live_data,
+                                 digit, sizeof(digit));
+    center_ui_label_set_text(gear_label, gear);
+    audi_dis_update(&vehicle, diagnostics.live_data, gear, &settings);
 }
 
 /* ---- Startup sweep ------------------------------------------------------- */
@@ -889,6 +899,7 @@ static void dial_create(lv_obj_t *screen)
     vtec_led = led_create(screen, -42);
     shift_led = led_create(screen, 42);
     civic_create(screen);
+    audi_dis_create(screen);
     /* Above every tach face, under the pop-ups. */
     rec_badge_create(screen);
 

@@ -127,6 +127,13 @@ static atomic_uint_fast8_t civic_face_wanted = ATOMIC_VAR_INIT(0U);
 #define CIVIC_FACE_SWAPPED 0x10U
 static TaskHandle_t civic_loader;
 
+/* Audi B6: one face per display from the SD card, loaded once. */
+#define AUDI_FOLDER "audi_b6"
+static lv_obj_t *audi_screen;
+static bool audi_active;
+static atomic_bool audi_wanted = ATOMIC_VAR_INIT(false);
+static TaskHandle_t audi_loader;
+
 static void boot_cover_create(void);
 static void boot_tick(lv_timer_t *timer);
 
@@ -239,6 +246,7 @@ void side_pages_create(lv_obj_t *screen, void *context)
     if (first != PAGE_DATA) lv_screen_load(screens[first]);
 
     civic_screen = civic_page_create(config->display);
+    audi_screen = audi_page_create(config->display);
     lv_timer_create(vehicle_apply, VEHICLE_APPLY_MS, NULL);
     boot_cover_create();
     boot_state_us = esp_timer_get_time();
@@ -310,6 +318,7 @@ static void sweep_feed(float level)
     data_pages[PAGE_DATA]->update(&vehicle);
     data_pages[PAGE_GAUGES]->update(&vehicle);
     civic_page_update(&vehicle);
+    audi_page_update(&vehicle);
     pressure_page_set_sweep(level);
 }
 
@@ -404,7 +413,7 @@ void side_pages_show_view(cluster_display_view_t view)
     if (side_display_lock(LOCK_TIMEOUT_MS) != ESP_OK) return;
     /* The P4 resends the page every second; reloading the shown screen
      * would redraw it. Civic EX shows its gauge only. */
-    if (civic_active || next == page) {
+    if (civic_active || audi_active || next == page) {
         side_display_unlock();
         return;
     }
@@ -489,7 +498,48 @@ static void set_civic_locked(bool active, uint8_t trim, bool swapped)
     if (civic_loader) xTaskNotifyGive(civic_loader);
     if (active == civic_active) return;
     civic_active = active;
-    lv_screen_load(active ? civic_screen : screens[page]);
+    if (!audi_active) lv_screen_load(active ? civic_screen : screens[page]);
+}
+
+/* Loads this display's Audi face once the theme is picked (retrying until
+ * the card or the P4 has it). */
+static void audi_loader_task(void *argument)
+{
+    (void)argument;
+    bool loaded = false; /* one face for the life of the app */
+    for (;;) {
+        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(CIVIC_RETRY_MS));
+        if (loaded || !atomic_load_explicit(&audi_wanted, memory_order_acquire) ||
+            !config->load_theme_file) {
+            continue;
+        }
+        uint8_t *face = config->load_theme_file(
+            AUDI_FOLDER, config->display == CLUSTER_DISPLAY_LEFT
+                             ? "tach_480.rgb565" : "speedo_480.rgb565",
+            CIVIC_FACE_BYTES);
+        if (!face) continue;
+        if (side_display_lock(UPDATE_LOCK_TIMEOUT_MS) != ESP_OK) {
+            heap_caps_free(face);
+            continue;
+        }
+        audi_page_set_face(face);
+        side_display_unlock();
+        loaded = true;
+    }
+}
+
+/* Shows the Audi B6 gauge instead of the pages (or the Civic gauge, or the
+ * pages, back). */
+static void set_audi_locked(bool active)
+{
+    atomic_store_explicit(&audi_wanted, active, memory_order_release);
+    if (active && !audi_loader) {
+        xTaskCreate(audi_loader_task, "audi_face", 4096, NULL, 3, &audi_loader);
+    }
+    if (audi_loader && active) xTaskNotifyGive(audi_loader);
+    if (active == audi_active) return;
+    audi_active = active;
+    lv_screen_load(active ? audi_screen : civic_active ? civic_screen : screens[page]);
 }
 
 void side_pages_apply_settings(const cluster_left_settings_t *settings)
@@ -513,6 +563,7 @@ void side_pages_apply_settings(const cluster_left_settings_t *settings)
     if (side_image_set_boost(settings->side_boost)) {
         side_palette_refresh();
         civic_page_refresh_boost();
+        audi_page_refresh_boost();
         lv_obj_invalidate(lv_screen_active());
     }
     offline_rgb = settings->offline_rgb;
@@ -526,6 +577,7 @@ void side_pages_apply_settings(const cluster_left_settings_t *settings)
     }
     set_civic_locked(settings->theme == CLUSTER_THEME_CIVIC_EK,
                      settings->civic_trim, settings->civic_swap);
+    set_audi_locked(settings->theme == CLUSTER_THEME_AUDI_B6);
     civic_page_apply_settings(settings);
     pressure_page_apply_settings(settings);
     side_speedometer_set_graphite(graphite);
@@ -621,4 +673,5 @@ static void vehicle_apply(lv_timer_t *timer)
         data_pages[index]->update(&vehicle);
     }
     civic_page_update(&vehicle);
+    audi_page_update(&vehicle);
 }

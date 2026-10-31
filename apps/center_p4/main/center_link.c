@@ -14,6 +14,7 @@
 #include "freertos/task.h"
 #include "data_service.h"
 #include "hondata_logger.h"
+#include "odometer.h"
 #include "settings_service.h"
 
 static const char *TAG = "center_link";
@@ -363,9 +364,11 @@ static void handle_knob_command(const cluster_frame_view_t *view)
         if (command.target == 0U && command.value >= 0 &&
             command.value < CLUSTER_KNOB_THEME_STOP_COUNT) {
             const int stop = (int)command.value;
-            const bool civic = stop >= CLUSTER_KNOB_THEME_STOP_CIVIC_EK;
+            const bool civic = stop >= CLUSTER_KNOB_THEME_STOP_CIVIC_EK &&
+                               stop < CLUSTER_KNOB_THEME_STOP_AUDI_B6;
             ESP_ERROR_CHECK_WITHOUT_ABORT(settings_service_set_theme(
-                civic ? CLUSTER_THEME_CIVIC_EK : (uint8_t)stop,
+                stop == CLUSTER_KNOB_THEME_STOP_AUDI_B6 ? CLUSTER_THEME_AUDI_B6
+                : civic ? CLUSTER_THEME_CIVIC_EK : (uint8_t)stop,
                 civic ? (uint8_t)(stop - CLUSTER_KNOB_THEME_STOP_CIVIC_EK) : 0U,
                 confirmed));
             return;
@@ -524,8 +527,13 @@ void center_link_start(void)
 void center_link_send_vehicle(const cluster_vehicle_fast_t *vehicle)
 {
     if (!cluster_wireless_ready()) return;
+    /* The side LCDs (Audi B6) show the odometer, trip and clock. */
+    cluster_vehicle_fast_t frame = *vehicle;
+    frame.odometer_m = (uint32_t)odometer_get_meters();
+    frame.trip_m = (uint32_t)odometer_get_trip_a_meters();
+    frame.local_time_s = data_service_local_time_s();
     uint8_t payload[CLUSTER_VEHICLE_FAST_PAYLOAD_SIZE];
-    ESP_ERROR_CHECK(cluster_vehicle_fast_encode(vehicle, payload,
+    ESP_ERROR_CHECK(cluster_vehicle_fast_encode(&frame, payload,
                                                 sizeof(payload)));
     ESP_ERROR_CHECK_WITHOUT_ABORT(cluster_wireless_send_message(
         CLUSTER_WIRELESS_ROLE_SIDES, CLUSTER_MSG_VEHICLE_FAST, payload,

@@ -41,6 +41,10 @@ CIVIC_EK_FILES = [("tach_800.png", "tach_800.rgb565", (800, 800)),
 CIVIC_EK_TRIMS = ("ex", "si", "type_r", "spoon", "rd1")
 SD_THEME_FILES = {f"civic_ek_{trim}": CIVIC_EK_FILES for trim in CIVIC_EK_TRIMS}
 SD_THEME_SOURCES = {f"civic_ek_{trim}": THEMES / "civic_ek" / trim for trim in CIVIC_EK_TRIMS}
+# Audi B6: tach on the left, speedo on the right, the DIS frame on the centre.
+SD_THEME_FILES["audi_b6"] = [("tach_480.png", "tach_480.rgb565", (480, 480)),
+                             ("speedo_480.png", "speedo_480.rgb565", (480, 480)),
+                             ("dis_800.png", "dis_800.rgb565", (800, 800))]
 
 BAYER8 = (
     (0, 32, 8, 40, 2, 34, 10, 42), (48, 16, 56, 24, 50, 18, 58, 26),

@@ -17,8 +17,8 @@ extern "C" {
 #define CLUSTER_AIR_RIDE_PAYLOAD_VERSION 1U
 #define CLUSTER_AIR_RIDE_STATE_PAYLOAD_SIZE 14U
 #define CLUSTER_AIR_RIDE_COMMAND_PAYLOAD_SIZE 6U
-#define CLUSTER_VEHICLE_FAST_PAYLOAD_VERSION 3U
-#define CLUSTER_VEHICLE_FAST_PAYLOAD_SIZE 42U
+#define CLUSTER_VEHICLE_FAST_PAYLOAD_VERSION 4U
+#define CLUSTER_VEHICLE_FAST_PAYLOAD_SIZE 54U
 #define CLUSTER_LEFT_SETTINGS_PAYLOAD_VERSION 9U
 #define CLUSTER_LEFT_SETTINGS_PAYLOAD_SIZE 82U
 #define CLUSTER_SIDE_SHIFT_STAGE_COUNT 3U
@@ -100,9 +100,10 @@ typedef enum {
 } cluster_knob_command_code_t;
 
 /* The knob cycles every theme, each Civic EK trim a stop of its own:
- * Classic, Graphite, then the trims in cluster_civic_trim_t order. */
+ * Classic, Graphite, the trims in cluster_civic_trim_t order, Audi B6. */
 #define CLUSTER_KNOB_THEME_STOP_CIVIC_EK 2
-#define CLUSTER_KNOB_THEME_STOP_COUNT 7
+#define CLUSTER_KNOB_THEME_STOP_AUDI_B6 7
+#define CLUSTER_KNOB_THEME_STOP_COUNT 8
 
 typedef enum {
     CLUSTER_DISPLAY_LEFT = 0,
@@ -228,6 +229,12 @@ typedef struct {
     uint16_t knock_count;
     uint32_t valid_channels;
     uint32_t warning_channels;
+    /* For the side displays' LCDs (Audi B6): the odometer and trip A in
+     * metres, and the local time as seconds since 1970 in the phone's time
+     * zone, 0 until the phone has set the clock. */
+    uint32_t odometer_m;
+    uint32_t trip_m;
+    uint32_t local_time_s;
 } cluster_vehicle_fast_t;
 
 typedef struct {

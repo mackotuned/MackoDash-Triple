@@ -47,6 +47,7 @@ typedef enum {
     CLUSTER_THEME_GRAPHITE,
     /* Themes from here on load their art from the SD cards (sd_themes/). */
     CLUSTER_THEME_CIVIC_EK, /* one layout in five trims, see civic_trim */
+    CLUSTER_THEME_AUDI_B6,  /* tach left, DIS centre, speedo right; SD faces */
     CLUSTER_THEME_COUNT,
 } cluster_theme_t;
 

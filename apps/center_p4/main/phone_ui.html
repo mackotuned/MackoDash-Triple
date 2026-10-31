@@ -944,7 +944,8 @@ var MODE_ICONS = (function () {
 var THEMES = [
   ['Classic', 'EK SiR · needle gauges', { bg: '#070708', face: '#141417', acc: '#e4002b', ink: '#f4f4f2', track: '#26262b', warn: '#e4002b', needle: true }],
   ['Graphite', 'Modern · ice blue arcs', { bg: '#090a0c', face: '#15181c', acc: '#5ec8f2', ink: '#eef0f2', track: '#262a30', warn: '#ff564a', font: '300' }],
-  ['Civic EK', 'Stock EK · EX, Si, Type R, Spoon, RD1 · from SD', { bg: '#070708', face: '#38383c', acc: '#f2f2ee', ink: '#f2f2ee', track: '#6063ac', warn: '#e2563a', needle: true }]
+  ['Civic EK', 'Stock EK · EX, Si, Type R, Spoon, RD1 · from SD', { bg: '#070708', face: '#38383c', acc: '#f2f2ee', ink: '#f2f2ee', track: '#6063ac', warn: '#e2563a', needle: true }],
+  ['Audi B6', 'A4 B6 · red DIS in the centre · from SD', { bg: '#070708', face: '#0c0c0d', acc: '#ff3042', ink: '#f0f0ec', track: '#3a080b', warn: '#ee241e', pointer: '#ff3042', needle: true }]
 ];
 // Classic preview: analog tach with ticks, numerals, red redline and a needle.
 function needleSwatch(c) {
@@ -1889,9 +1890,17 @@ function buildTheme(p) {
   }
   function paint() {
     var theme = S.settings ? Number(getPath(S.settings, 'appearance.theme')) : 0;
-    var civic = theme === 2, c = civic ? civicTrimLook() : (THEMES[theme] || THEMES[0])[2];
+    var civic = theme === 2, audi = theme === 3, c = civic ? civicTrimLook() : (THEMES[theme] || THEMES[0])[2];
     var swap = civic && !!(S.settings && getPath(S.settings, 'screenLayout.civicSwap'));
     trimRow.style.display = swapRow.style.display = civic ? '' : 'none';
+    if (audi) {  // fixed layout: tach, DIS, speedo
+      ['left', 'center', 'right'].forEach(function (side) {
+        slots[side].art.innerHTML = screenSvg(side === 'left' ? 0 : side === 'right' ? 1 : 2, c, side);
+        slots[side].cap.replaceChildren(document.createTextNode(side),
+          h('b', { text: side === 'left' ? 'Tach' : side === 'right' ? 'Speedometer' : 'DIS' }));
+      });
+      return;
+    }
     ['left', 'center', 'right'].forEach(function (side) {
       var kind = side === 'center' ? (swap ? 1 : 0)
         : civic ? (swap && side === 'left' ? 0 : 'civic') : viewOf(side);
@@ -2288,7 +2297,8 @@ function takeLive(j) {
 }
 function syncClock() {
   D.clockSent = true;
-  request('POST', '/api/logs', { action: 'clock', epoch: Math.floor(Date.now() / 1000) });
+  request('POST', '/api/logs', { action: 'clock', epoch: Math.floor(Date.now() / 1000),
+    tz: -new Date().getTimezoneOffset() });  // minutes east of UTC, for the dash's own clock
 }
 // Fast while the Data tab shows, slow elsewhere (the header REC badge).
 function liveLoop() {

@@ -30,5 +30,9 @@ void data_service_set_fuel_mv(uint16_t mv);
  * no CAN). */
 bool data_service_speed(uint16_t *tenths_kph);
 
+/* Local time (the phone's time zone) in seconds since 1970, or 0 until the
+ * phone has set the clock. */
+uint32_t data_service_local_time_s(void);
+
 /* Starts or stops a log by hand (app or knob). */
 esp_err_t data_service_record(bool recording);

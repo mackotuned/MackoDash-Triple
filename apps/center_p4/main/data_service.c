@@ -2,6 +2,7 @@
 
 #include <dirent.h>
 #include <inttypes.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -158,6 +159,16 @@ static void common_headers(httpd_req_t *request)
 static bool clock_set(void)
 {
     return time(NULL) >= CLOCK_MIN_EPOCH;
+}
+
+/* The phone's time zone (seconds east of UTC), sent with the clock. */
+static atomic_int clock_offset_s = ATOMIC_VAR_INIT(0);
+
+uint32_t data_service_local_time_s(void)
+{
+    if (!clock_set()) return 0U;
+    return (uint32_t)((int64_t)time(NULL) +
+                      atomic_load_explicit(&clock_offset_s, memory_order_relaxed));
 }
 
 /* Values as the side screens get them (tenths, mV, thousandths); the app
@@ -377,6 +388,7 @@ static esp_err_t logs_action_handler(httpd_req_t *request)
     const cJSON *action = json ? cJSON_GetObjectItemCaseSensitive(json, "action") : NULL;
     const cJSON *number = json ? cJSON_GetObjectItemCaseSensitive(json, "n") : NULL;
     const cJSON *epoch = json ? cJSON_GetObjectItemCaseSensitive(json, "epoch") : NULL;
+    const cJSON *zone = json ? cJSON_GetObjectItemCaseSensitive(json, "tz") : NULL;
     const char *name = cJSON_IsString(action) ? action->valuestring : "";
     esp_err_t error = ESP_ERR_INVALID_ARG;
     const char *message = "Unknown action";
@@ -391,6 +403,9 @@ static esp_err_t logs_action_handler(httpd_req_t *request)
                epoch->valuedouble < 4.0e9) {
         const struct timeval now = {.tv_sec = (time_t)epoch->valuedouble};
         error = settimeofday(&now, NULL) == 0 ? ESP_OK : ESP_FAIL;
+        if (cJSON_IsNumber(zone) && zone->valueint >= -14 * 60 && zone->valueint <= 14 * 60) {
+            atomic_store_explicit(&clock_offset_s, zone->valueint * 60, memory_order_relaxed);
+        }
         message = "Clock not set";
     } else if (strcmp(name, "delete") == 0 && cJSON_IsNumber(number) &&
                number->valueint > 0 && number->valueint <= 9999) {

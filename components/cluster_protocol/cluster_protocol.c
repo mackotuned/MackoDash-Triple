@@ -272,6 +272,9 @@ cluster_protocol_result_t cluster_vehicle_fast_encode(
     write_u16_le(&payload[36], (uint16_t)vehicle->ignition_deg);
     write_u16_le(&payload[38], vehicle->ethanol_tenths_percent);
     write_u16_le(&payload[40], vehicle->knock_count);
+    write_u32_le(&payload[42], vehicle->odometer_m);
+    write_u32_le(&payload[46], vehicle->trip_m);
+    write_u32_le(&payload[50], vehicle->local_time_s);
     return CLUSTER_PROTOCOL_OK;
 }
 
@@ -307,6 +310,9 @@ cluster_protocol_result_t cluster_vehicle_fast_decode(
     vehicle->ignition_deg = (int16_t)read_u16_le(&payload[36]);
     vehicle->ethanol_tenths_percent = read_u16_le(&payload[38]);
     vehicle->knock_count = read_u16_le(&payload[40]);
+    vehicle->odometer_m = read_u32_le(&payload[42]);
+    vehicle->trip_m = read_u32_le(&payload[46]);
+    vehicle->local_time_s = read_u32_le(&payload[50]);
     return CLUSTER_PROTOCOL_OK;
 }
 
