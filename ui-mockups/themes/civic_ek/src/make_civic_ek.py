@@ -491,8 +491,7 @@ def drum_digits(img, box, text, white_last, px, rolling):
     return img
 
 
-EX_BAND_IN = 389  # the EX tach's thin blue band, 399 to here (800 px)
-EX_RED_IN = 377   # its orange redline band is wider
+EX_BAND_IN = 380  # the EX tach's blue and orange band, 399 to here (800 px)
 
 
 def tachometer(t, folder, layout):
@@ -500,20 +499,24 @@ def tachometer(t, folder, layout):
     c, top = f.c, t["tach_max"] * 1000
     a_red = angle(t["red_from"], top, TACH_SWEEP)
     f.band(c, 399, EX_BAND_IN, TACH_SWEEP[0], a_red, t["band"])
-    f.band(c, 399, EX_RED_IN, a_red, TACH_SWEEP[1], t["red"])
+    f.band(c, 399, EX_BAND_IN, a_red, TACH_SWEEP[1], t["red"])
+    # ticks every 500 rpm from the band's outer edge, never past it
     for rpm in range(0, t["red_from"], 500):
         deg = angle(rpm, top, TACH_SWEEP)
         if rpm % 1000 == 0:
-            f.tick(c, EX_BAND_IN + 1, EX_BAND_IN - 26, deg, 5.5, t["ink"])
+            f.tick(c, 399, 360, deg, 5.5, t["ink"])
         else:
-            f.tick(c, EX_BAND_IN + 1, EX_BAND_IN - 16, deg, 4, t["ink"])
+            f.tick(c, 399, 372, deg, 4, t["ink"])
     numeral = 62 if t["tach_max"] < 10 else 54
-    for n in range(1, t["tach_max"] + 1):
+    for n in range(1, t["tach_max"]):
         deg = angle(n * 1000, top, TACH_SWEEP)
-        f.numeral(str(n), numeral * 0.66, deg, (400, 400), EX_BAND_IN - 26, 8, t["ink"],
+        f.numeral(str(n), numeral * 0.66, deg, (400, 400), 360, 8, t["ink"],
                   0.74 if n < 10 else 0.62)
-    f.numeral("0", numeral * 0.66, angle(0, top, TACH_SWEEP) - SI_ZERO_PAST, (400, 400),
-              EX_BAND_IN - 4, 0, t["ink"])
+    # the 0 and the last numeral tuck under the ends of the band
+    f.numeral("0", numeral * 0.66, TACH_SWEEP[0] - SI_ZERO_PAST, (400, 400),
+              EX_BAND_IN, 0, t["ink"])
+    f.numeral(str(t["tach_max"]), numeral * 0.66, TACH_SWEEP[1] + SI_ZERO_PAST, (400, 400),
+              EX_BAND_IN, 0, t["ink"], 0.74 if t["tach_max"] < 10 else 0.62)
     f.stamp(t["ink"], f.glyph("x1000r/min", 22 * 400 / 372, 0.95), (400, 222))
     tach_counters(f)
     for x in (296, 504):
@@ -553,9 +556,9 @@ def speedometer(t, folder, layout):
     f = Face(480, t)
     c, top = f.c, t["speedo_max"]
     ex = t["style"] == "ex"
-    if ex:  # thin band at the rim, the ticks inside it
-        f.band(c, 239, 233, SPEEDO_SWEEP[0], SPEEDO_SWEEP[1], t["band"])
-        rim, lengths = 233.5, (16, 12, 8)
+    if ex:  # ticks from the band's outer edge, never past it
+        f.band(c, 239, 227, SPEEDO_SWEEP[0], SPEEDO_SWEEP[1], t["band"])
+        rim, lengths = 239, (25, 20, 15)
     else:
         rim, lengths = 241, (31, 23, 14)
     for mph in range(0, top + 1, 5):
@@ -569,12 +572,14 @@ def speedometer(t, folder, layout):
     # The EX prints its mph numbers a little smaller than the Spoon.
     numeral = (30 if ex else 34) if top <= 140 else 30
     r_num = rim - lengths[0]
-    for mph in range(20 if ex else 0, top + 1, 20):
+    for mph in range(20 if ex else 0, top if ex else top + 1, 20):
         f.numeral(str(mph), numeral * 0.66, angle(mph, top, SPEEDO_SWEEP), (240, 240), r_num,
                   3 if ex else 4, t["ink"], 0.74 if mph < 100 else 0.64)
-    if ex:  # the 0 under the start of the scale
-        f.numeral("0", numeral * 0.66, angle(0, top, SPEEDO_SWEEP) - SI_ZERO_PAST, (240, 240),
-                  rim - 2, 0, t["ink"])
+    if ex:  # the 0 and the top speed tuck under the ends of the band
+        f.numeral("0", numeral * 0.66, SPEEDO_SWEEP[0] - SI_ZERO_PAST, (240, 240),
+                  227, 0, t["ink"])
+        f.numeral(str(top), numeral * 0.66, SPEEDO_SWEEP[1] + SI_ZERO_PAST + 3, (240, 240),
+                  222, 0, t["ink"], 0.74 if top < 100 else 0.64)  # wide, so a little further
     kmh_scale(f, t, lambda v: angle(v, top, SPEEDO_SWEEP), top)
     speedo_counters(f)
     def mph(y):
