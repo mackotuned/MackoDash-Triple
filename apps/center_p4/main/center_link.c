@@ -574,6 +574,15 @@ static esp_err_t send_display_settings(void)
     display_settings.side_boost = layout->side_boost;
     display_settings.civic_trim = layout->civic_trim;
     display_settings.civic_swap = layout->civic_swap;
+    display_settings.vtec_rpm = settings.engine.vtec_rpm;
+    display_settings.redline_rpm = settings.engine.redline_rpm;
+    display_settings.redline_flash = settings.engine.redline_flash;
+    display_settings.shift_light_enabled = settings.engine.shift_light_enabled;
+    display_settings.shift_light_brightness = settings.engine.shift_light_brightness;
+    for (size_t stage = 0; stage < CLUSTER_SIDE_SHIFT_STAGE_COUNT; ++stage) {
+        display_settings.shift_stage_rpm[stage] = settings.engine.shift_stage_rpm[stage];
+        display_settings.shift_stage_rgb[stage] = settings.engine.shift_stage_rgb[stage];
+    }
     uint8_t payload[CLUSTER_LEFT_SETTINGS_PAYLOAD_SIZE];
     ESP_ERROR_CHECK(cluster_left_settings_encode(&display_settings, payload,
                                                  sizeof(payload)));

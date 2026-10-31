@@ -11,6 +11,12 @@ int32_t side_tenths_c_to_tenths_f(int16_t tenths_c)
     return ((int32_t)tenths_c * 9) / 5 + 320;
 }
 
+/* Whole degrees, rounded to nearest (also below zero). */
+static long tenths_to_whole(int32_t tenths)
+{
+    return (long)(tenths >= 0 ? (tenths + 5) / 10 : (tenths - 5) / 10);
+}
+
 static uint32_t tenths_kph_to_mph(uint16_t speed_tenths_kph)
 {
     return (uint32_t)(((uint64_t)speed_tenths_kph * 621371U + 5000000U) /
@@ -91,19 +97,19 @@ void side_channel_format(char *output, size_t output_size,
         break;
     }
     case VEHICLE_DATA_COOLANT_TEMP:
-        snprintf(output, output_size, "%ld",
-                 (long)(side_tenths_c_to_tenths_f(vehicle->coolant_tenths_c) /
-                        10));
+        snprintf(output, output_size, "%ld", tenths_to_whole(
+                 side_tenths_c_to_tenths_f(vehicle->coolant_tenths_c)));
         break;
     case VEHICLE_DATA_INTAKE_TEMP:
-        snprintf(output, output_size, "%ld",
-                 (long)(side_tenths_c_to_tenths_f(vehicle->intake_tenths_c) /
-                        10));
+        snprintf(output, output_size, "%ld", tenths_to_whole(
+                 side_tenths_c_to_tenths_f(vehicle->intake_tenths_c)));
         break;
-    case VEHICLE_DATA_AFR:
-        snprintf(output, output_size, "%u.%u", vehicle->afr_thousandths / 1000U,
-                 (vehicle->afr_thousandths % 1000U) / 100U);
+    case VEHICLE_DATA_AFR: {
+        const unsigned afr_tenths = (vehicle->afr_thousandths + 50U) / 100U;
+        snprintf(output, output_size, "%u.%u", afr_tenths / 10U,
+                 afr_tenths % 10U);
         break;
+    }
     case VEHICLE_DATA_OIL_PRESSURE:
         snprintf(output, output_size, "%lu", (unsigned long)
                  (((uint32_t)vehicle->oil_pressure_tenths_kpa * 14504U) /

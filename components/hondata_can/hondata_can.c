@@ -8,6 +8,12 @@ static uint16_t read_u16_be(const uint8_t *data)
     return ((uint16_t)data[0] << 8U) | data[1];
 }
 
+/* Hondata sends temperatures, TPS and angles as signed 16-bit values. */
+static int16_t read_i16_be(const uint8_t *data)
+{
+    return (int16_t)read_u16_be(data);
+}
+
 static int16_t clamp_i32_to_i16(int32_t value)
 {
     if (value > INT16_MAX) {
@@ -65,27 +71,37 @@ hondata_decode_result_t hondata_decode_frame(
 
         case 0x661:
             state->intake_temp_tenths_c =
-                clamp_i32_to_i16((int32_t)read_u16_be(&data[0]) * 10);
+                clamp_i32_to_i16((int32_t)read_i16_be(&data[0]) * 10);
             state->coolant_temp_tenths_c =
-                clamp_i32_to_i16((int32_t)read_u16_be(&data[2]) * 10);
+                clamp_i32_to_i16((int32_t)read_i16_be(&data[2]) * 10);
             break;
 
-        case 0x662:
-            state->throttle_tenths_percent =
-                clamp_u32_to_u16((uint32_t)read_u16_be(&data[0]) * 10U);
+        case 0x662: {
+            /* A TPS calibrated slightly off reads a little below 0 or above
+             * 100 percent; the gauge only ever shows 0-100. */
+            int32_t throttle = read_i16_be(&data[0]);
+            if (throttle < 0) throttle = 0;
+            if (throttle > 100) throttle = 100;
+            state->throttle_tenths_percent = (uint16_t)(throttle * 10);
             state->map_gauge_tenths_kpa = clamp_i32_to_i16(
                 (int32_t)read_u16_be(&data[2]) - 1013);
             break;
+        }
 
         case 0x663:
             state->injector_duration_raw = read_u16_be(&data[0]);
-            state->ignition_angle_deg = (int16_t)read_u16_be(&data[2]);
+            state->ignition_angle_deg = read_i16_be(&data[2]);
             break;
 
         case 0x664: {
+            /* Bytes 2-3 carry lambda as 32768 / raw. AFR is lambda times
+             * 14.7, the gasoline stoichiometric ratio Hondata displays. */
             const uint32_t raw = read_u16_be(&data[2]);
+            if (raw == 0U) {
+                return HONDATA_DECODE_INVALID_LENGTH;
+            }
             state->afr_thousandths =
-                clamp_u32_to_u16((raw * 44835U + 50000U) / 100000U);
+                clamp_u32_to_u16((14700U * 32768U + raw / 2U) / raw);
             break;
         }
 
@@ -94,8 +110,8 @@ hondata_decode_result_t hondata_decode_frame(
             break;
 
         case 0x666:
-            state->cam_angle_target_deg = (int16_t)read_u16_be(&data[0]);
-            state->cam_angle_actual_deg = (int16_t)read_u16_be(&data[2]);
+            state->cam_angle_target_deg = read_i16_be(&data[0]);
+            state->cam_angle_actual_deg = read_i16_be(&data[2]);
             break;
 
         case 0x667:
@@ -104,14 +120,15 @@ hondata_decode_result_t hondata_decode_frame(
             for (size_t index = 0; index < 4U; ++index) {
                 const uint32_t raw = read_u16_be(&data[index * 2U]);
                 state->analog_mv[first_channel + index] =
-                    clamp_u32_to_u16((raw * 122U + 50U) / 100U);
+                    clamp_u32_to_u16((raw * 10000U + 4096U) / 8192U);
             }
             break;
         }
 
         case 0x669:
             state->ethanol_frequency_hz = data[0];
-            state->ethanol_duty_hundredths_percent = (uint16_t)data[1] * 256U;
+            state->ethanol_duty_hundredths_percent =
+                (uint16_t)(((uint32_t)data[1] * 10000U + 128U) / 256U);
             state->ethanol_content_tenths_percent = (uint16_t)data[2] * 10U;
             break;
 

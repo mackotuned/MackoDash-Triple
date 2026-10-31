@@ -526,6 +526,7 @@ void side_pages_apply_settings(const cluster_left_settings_t *settings)
     }
     set_civic_locked(settings->theme == CLUSTER_THEME_CIVIC_EK,
                      settings->civic_trim, settings->civic_swap);
+    civic_page_apply_settings(settings);
     pressure_page_apply_settings(settings);
     side_speedometer_set_graphite(graphite);
     side_speedometer_set_accent(settings->tach_rgb);

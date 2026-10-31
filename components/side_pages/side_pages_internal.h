@@ -105,3 +105,5 @@ void civic_page_set_face(const uint8_t *pixels);
 /* Re-applies the side-display boost to the face after it changed. */
 void civic_page_refresh_boost(void);
 void civic_page_update(const cluster_vehicle_fast_t *vehicle);
+/* Engine settings: shift colours, redline flash, VTEC point. */
+void civic_page_apply_settings(const cluster_left_settings_t *settings);

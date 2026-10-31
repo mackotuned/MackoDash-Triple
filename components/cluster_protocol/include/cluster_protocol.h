@@ -19,8 +19,9 @@ extern "C" {
 #define CLUSTER_AIR_RIDE_COMMAND_PAYLOAD_SIZE 6U
 #define CLUSTER_VEHICLE_FAST_PAYLOAD_VERSION 3U
 #define CLUSTER_VEHICLE_FAST_PAYLOAD_SIZE 42U
-#define CLUSTER_LEFT_SETTINGS_PAYLOAD_VERSION 8U
-#define CLUSTER_LEFT_SETTINGS_PAYLOAD_SIZE 61U
+#define CLUSTER_LEFT_SETTINGS_PAYLOAD_VERSION 9U
+#define CLUSTER_LEFT_SETTINGS_PAYLOAD_SIZE 82U
+#define CLUSTER_SIDE_SHIFT_STAGE_COUNT 3U
 #define CLUSTER_DATA_SLOT_COUNT 3U
 #define CLUSTER_GAUGE_SLOT_COUNT 6U
 #define CLUSTER_KNOB_COMMAND_PAYLOAD_VERSION 1U
@@ -257,6 +258,15 @@ typedef struct {
     uint8_t side_boost;     /* 0-100: tone lift on the side displays */
     uint8_t civic_trim;     /* cluster_civic_trim_t, for the Civic EK theme */
     bool civic_swap;        /* Civic EK: tach on the left, speedo on the centre */
+    /* Engine: the left tach (swapped Civic EK) and the right display's VTEC
+     * badge and shift light follow the same settings as the centre. */
+    uint16_t vtec_rpm;
+    uint16_t redline_rpm;
+    bool redline_flash;
+    bool shift_light_enabled;
+    uint8_t shift_light_brightness;
+    uint16_t shift_stage_rpm[CLUSTER_SIDE_SHIFT_STAGE_COUNT];
+    uint32_t shift_stage_rgb[CLUSTER_SIDE_SHIFT_STAGE_COUNT];
 } cluster_left_settings_t;
 
 /* Synchronized start-up, driven by the P4: the sides stay dark until SHOW,

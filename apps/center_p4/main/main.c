@@ -52,14 +52,22 @@ static bool hondata_self_test(void)
     }
 
     hondata_apply_vehicle_fast(&state, &vehicle);
-    return state.gear == 3U && state.ignition_angle_deg == 0 &&
+    /* TPS slightly below zero and above 100 percent clamps to the ends. */
+    hondata_state_t tps_state = {0};
+    const uint8_t frame_662_low[] = {0xFF, 0xFE, 0x03, 0xF5};
+    const uint8_t frame_662_high[] = {0x00, 0x67, 0x03, 0xF5};
+    hondata_decode_frame(&tps_state, 0x662, frame_662_low, 4, 50);
+    const bool tps_low = tps_state.throttle_tenths_percent == 0U;
+    hondata_decode_frame(&tps_state, 0x662, frame_662_high, 4, 60);
+    const bool tps_high = tps_state.throttle_tenths_percent == 1000U;
+    return tps_low && tps_high && state.gear == 3U && state.ignition_angle_deg == 0 &&
            vehicle.rpm == 7000U && vehicle.speed_tenths_kph == 1000U &&
            vehicle.battery_mv == 14200U &&
            vehicle.intake_tenths_c == 250 &&
            vehicle.coolant_tenths_c == 900 &&
            vehicle.throttle_tenths_percent == 780U &&
            vehicle.boost_tenths_kpa == 1007 &&
-           vehicle.afr_thousandths == 14692U;
+           vehicle.afr_thousandths == 14700U;
 }
 
 static esp_err_t sd_mount_result = ESP_FAIL;

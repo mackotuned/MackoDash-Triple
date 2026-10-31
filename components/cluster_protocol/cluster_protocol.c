@@ -353,6 +353,18 @@ cluster_protocol_result_t cluster_left_settings_encode(
     payload[58] = settings->side_boost;
     payload[59] = settings->civic_trim;
     payload[60] = settings->civic_swap ? 1U : 0U;
+    write_u16_le(&payload[61], settings->vtec_rpm);
+    write_u16_le(&payload[63], settings->redline_rpm);
+    payload[65] = (settings->redline_flash ? 0x01U : 0U) |
+                  (settings->shift_light_enabled ? 0x02U : 0U);
+    payload[66] = settings->shift_light_brightness;
+    for (size_t stage = 0; stage < CLUSTER_SIDE_SHIFT_STAGE_COUNT; ++stage) {
+        const uint32_t rgb = settings->shift_stage_rgb[stage];
+        write_u16_le(&payload[67 + stage * 2U], settings->shift_stage_rpm[stage]);
+        payload[73 + stage * 3U] = (uint8_t)(rgb >> 16);
+        payload[74 + stage * 3U] = (uint8_t)(rgb >> 8);
+        payload[75 + stage * 3U] = (uint8_t)rgb;
+    }
     return CLUSTER_PROTOCOL_OK;
 }
 
@@ -402,6 +414,18 @@ cluster_protocol_result_t cluster_left_settings_decode(
     settings->side_boost = payload[58] <= 100U ? payload[58] : 100U;
     settings->civic_trim = payload[59];
     settings->civic_swap = payload[60] != 0U;
+    settings->vtec_rpm = read_u16_le(&payload[61]);
+    settings->redline_rpm = read_u16_le(&payload[63]);
+    settings->redline_flash = (payload[65] & 0x01U) != 0U;
+    settings->shift_light_enabled = (payload[65] & 0x02U) != 0U;
+    settings->shift_light_brightness = payload[66] <= 100U ? payload[66] : 100U;
+    for (size_t stage = 0; stage < CLUSTER_SIDE_SHIFT_STAGE_COUNT; ++stage) {
+        settings->shift_stage_rpm[stage] = read_u16_le(&payload[67 + stage * 2U]);
+        settings->shift_stage_rgb[stage] =
+            ((uint32_t)payload[73 + stage * 3U] << 16) |
+            ((uint32_t)payload[74 + stage * 3U] << 8) |
+            payload[75 + stage * 3U];
+    }
     return CLUSTER_PROTOCOL_OK;
 }
 
