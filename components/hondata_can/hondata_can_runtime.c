@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "cluster_board_config.h"
+#include "driver/gpio.h"
 #include "driver/twai.h"
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -58,6 +59,9 @@ static void set_controller_state(hondata_can_controller_state_t state,
 
 static bool process_message(const twai_message_t *message)
 {
+    portENTER_CRITICAL(&state_lock);
+    diagnostics.heard_frame_count++;
+    portEXIT_CRITICAL(&state_lock);
     if (message->extd || message->rtr ||
         message->identifier < HONDATA_CAN_ID_FIRST ||
         message->identifier > HONDATA_CAN_ID_LAST) {
@@ -121,6 +125,19 @@ static void stop_driver(void)
     if (result != ESP_OK) {
         ESP_LOGW(TAG, "TWAI uninstall failed: %s", esp_err_to_name(result));
     }
+    hondata_can_hold_tx_recessive();
+}
+
+void hondata_can_hold_tx_recessive(void)
+{
+    const gpio_config_t config = {
+        .pin_bit_mask = 1ULL << CLUSTER_CENTER_CAN_TX_GPIO,
+        .mode = GPIO_MODE_OUTPUT,
+        .pull_up_en = GPIO_PULLUP_ENABLE,
+    };
+    gpio_set_level(CLUSTER_CENTER_CAN_TX_GPIO, 1);
+    gpio_config(&config);
+    gpio_set_level(CLUSTER_CENTER_CAN_TX_GPIO, 1);
 }
 
 /* Probing listens only. A controller in normal mode at the wrong bitrate
@@ -153,6 +170,12 @@ static bool probe_bitrate(uint32_t bitrate)
         }
     }
 
+    twai_status_info_t status;
+    if (twai_get_status_info(&status) == ESP_OK) {
+        portENTER_CRITICAL(&state_lock);
+        diagnostics.scan_bus_error_count += status.bus_error_count;
+        portEXIT_CRITICAL(&state_lock);
+    }
     stop_driver();
     return false;
 }

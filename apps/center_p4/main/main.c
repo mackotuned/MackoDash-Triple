@@ -144,6 +144,9 @@ static cluster_vehicle_fast_t to_wireless(const vehicle_fast_state_t *vehicle,
 
 void app_main(void)
 {
+    /* The car may already be running (the dash loses power while cranking):
+     * keep the bus recessive through the slow display and SD start-up. */
+    hondata_can_hold_tx_recessive();
     ESP_LOGI(TAG, "MackoDash Triple center P4 v0.1.0");
     ESP_LOGI(TAG, "Role: CAN/settings/control authority and center display");
     ESP_LOGI(TAG, "Display links: channel-%u MackoDash wireless network",

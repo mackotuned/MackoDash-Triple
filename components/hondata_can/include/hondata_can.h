@@ -62,6 +62,10 @@ typedef struct {
     uint32_t receive_missed_count;
     uint32_t bus_error_count;
     uint32_t rx_error_counter;
+    /* Since boot, any frame at all and bus errors seen while scanning: a
+     * silent bus with nothing heard means the Hondata stopped sending. */
+    uint32_t heard_frame_count;
+    uint32_t scan_bus_error_count;
 } hondata_can_diagnostics_t;
 
 void hondata_state_reset(hondata_state_t *state);
@@ -78,6 +82,10 @@ void hondata_apply_fuel_level(const hondata_state_t *hondata,
                               uint16_t empty_mv,
                               uint16_t full_mv,
                               vehicle_fast_state_t *vehicle);
+/* Drives the controller TX pin recessive. Call first thing at boot: until
+ * the TWAI driver owns the pin, a floating TX can hold the bus dominant and
+ * knock a running Hondata bus-off. */
+void hondata_can_hold_tx_recessive(void);
 esp_err_t hondata_can_start(void);
 void hondata_can_get_state(hondata_state_t *state);
 void hondata_can_get_vehicle_fast(vehicle_fast_state_t *vehicle);

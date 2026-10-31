@@ -14,8 +14,10 @@
 #include "esp_check.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "hondata_can.h"
 #include "hondata_logger.h"
 #include "settings_service.h"
 #include "vehicle_data.h"
@@ -190,8 +192,10 @@ static esp_err_t live_handler(httpd_req_t *request)
     taskEXIT_CRITICAL(&live_lock);
     hondata_logger_status_t logger;
     hondata_logger_get_status(&logger);
+    hondata_can_diagnostics_t can;
+    hondata_can_get_diagnostics(&can);
     const uint32_t now_ms = uptime_ms();
-    char body[640];
+    char body[896];
     snprintf(body, sizeof(body),
              "{\"t\":%" PRIu32 ",\"age\":%" PRIu32 ",\"live\":%s,\"sim\":%s,"
              "\"valid\":%" PRIu32 ",\"rpm\":%u,\"kph\":%u,\"boost\":%d,"
@@ -199,7 +203,10 @@ static esp_err_t live_handler(httpd_req_t *request)
              "\"batt\":%u,\"tps\":%u,\"fuel\":%u,\"ign\":%d,\"eth\":%u,"
              "\"knock\":%u,\"gear\":%u,\"fuelmv\":%d,\"rec\":{\"sd\":%s,\"on\":%s,\"n\":%u,"
              "\"ms\":%" PRIu32 ",\"records\":%" PRIu32 ",\"marks\":%u},"
-             "\"clock\":%s}",
+             "\"clock\":%s,\"can\":{\"state\":%d,\"bitrate\":%" PRIu32
+             ",\"frames\":%" PRIu32 ",\"heard\":%" PRIu32 ",\"errors\":%" PRIu32
+             ",\"scan_errors\":%" PRIu32 ",\"rx_err\":%" PRIu32
+             "},\"reset\":%d}",
              now_ms, now_ms - sampled_ms, live ? "true" : "false",
              settings_service_simulation_enabled() ? "true" : "false",
              v.valid_channels, (unsigned)v.rpm, (unsigned)v.speed_tenths_kph,
@@ -216,7 +223,10 @@ static esp_err_t live_handler(httpd_req_t *request)
              (unsigned)logger.session_index,
              logger.recording ? now_ms - logger.start_uptime_ms : 0U,
              logger.record_count, (unsigned)logger.mark_count,
-             clock_set() ? "true" : "false");
+             clock_set() ? "true" : "false", (int)can.controller_state,
+             can.bitrate, can.received_frame_count, can.heard_frame_count,
+             can.bus_error_count, can.scan_bus_error_count,
+             can.rx_error_counter, (int)esp_reset_reason());
     httpd_resp_set_type(request, "application/json");
     return httpd_resp_sendstr(request, body);
 }

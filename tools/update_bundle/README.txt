@@ -4,10 +4,10 @@ MackoDash update
 2. Sit near the car with the laptop.
 3. Double-click INSTALL.bat.
 
-It joins the MackoDash Wi-Fi by itself, copies the themes onto the dash's
-SD card, then updates the right screen, left screen, knob and centre
-screen, one after another. It takes about 5 minutes. Leave the car on
-until it says "All installed".
+It joins the MackoDash Wi-Fi by itself, copies any themes onto the dash's
+SD card, then updates each board that has a file in the firmware folder
+(right, left, knob, then centre). All four take about 5 minutes. Leave the
+car on until it says "All installed".
 
 If it says it can't reach the dash: join the MackoDash Wi-Fi by hand from
 the laptop's Wi-Fi menu, then double-click INSTALL.bat again.

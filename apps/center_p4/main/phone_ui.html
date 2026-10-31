@@ -2322,7 +2322,16 @@ function renderRec() {
   E.clock.style.display = rec ? '' : 'none';
   if (rec) E.clock.textContent = fmtClock(j.rec.ms);
   if (E.liveNote) E.liveNote.textContent = !j ? 'Connecting…' : !sd ? 'No SD card in the dash: live numbers only, no recording.' :
-    j.sim ? 'Simulation is on: these numbers are made up, and logs record them.' : !j.live ? 'No Hondata data yet. Tap a tile to change what it shows.' : 'Tap a tile to change what it shows.';
+    j.sim ? 'Simulation is on: these numbers are made up, and logs record them.' : !j.live ? 'No Hondata data: ' + canNote(j.can) : 'Tap a tile to change what it shows.';
+}
+// Why there's no Hondata data, from the dash's CAN counters since it booted.
+function canNote(c) {
+  if (!c) return 'none yet.';
+  var s = ' (heard ' + c.heard + ', errors ' + c.scan_errors + ')';
+  if (c.heard === 0 && c.scan_errors === 0) return 'the CAN bus is silent, the Hondata is not sending.' + s;
+  if (c.frames === 0 && c.heard > 0) return 'CAN traffic heard, but none of it is Hondata frames.' + s;
+  if (c.frames === 0) return 'CAN errors at every speed: check the CAN wiring.' + s;
+  return 'Hondata data stopped, looking for it again.' + s;
 }
 function recToggle() {
   var rec = !!(D.live && D.live.rec && D.live.rec.on);

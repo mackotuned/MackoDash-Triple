@@ -23,6 +23,7 @@ function Wait-Dash {
 }
 
 function Install($target, $file) {
+    if (-not (Test-Path "firmware\$file")) { return }
     Write-Host "Installing $target ..." -NoNewline
     $reply = curl.exe -s -X POST --data-binary "@firmware\$file" -H "Content-Type: application/octet-stream" "$dash/api/ota/upload?target=$target"
     if ($reply -notmatch '"ok":true') { throw "$target was refused: $reply" }
@@ -54,10 +55,12 @@ Install right right.bin
 Install left left.bin
 Install knob knob.bin
 
-Write-Host "Installing center ..."
-$reply = curl.exe -s -X POST --data-binary "@firmware\center.bin" -H "Content-Type: application/octet-stream" "$dash/api/ota/upload?target=center"
-if ($reply -notmatch '"ok":true') { throw "center was refused: $reply" }
-Start-Sleep 20
-Wait-Dash | Out-Null
+if (Test-Path "firmware\center.bin") {
+    Write-Host "Installing center ..."
+    $reply = curl.exe -s -X POST --data-binary "@firmware\center.bin" -H "Content-Type: application/octet-stream" "$dash/api/ota/upload?target=center"
+    if ($reply -notmatch '"ok":true') { throw "center was refused: $reply" }
+    Start-Sleep 20
+    Wait-Dash | Out-Null
+}
 Write-Host ""
 Write-Host "All installed. Pick the theme in the app: Settings > Theme & screens." -ForegroundColor Green
