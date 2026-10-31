@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -22,6 +23,8 @@ typedef struct {
      * REQUIRED lamp in 800 px (no lamp when lamp_w is 0). */
     uint8_t odo_cells;
     int16_t lamp_x, lamp_y, lamp_w, lamp_h;
+    /* The UNLEADED FUEL ONLY print over the fuel/temp face. */
+    bool unleaded_label;
 } civic_ek_trim_t;
 
 #define CIVIC_EK_TRIM_COUNT 4U
@@ -29,17 +32,18 @@ typedef struct {
 static const civic_ek_trim_t civic_ek_trims[CIVIC_EK_TRIM_COUNT] = {
     /* EX: white needles, 8k tach, 120 mph, the lamp in front of its print */
     {"civic_ek_ex", 0xEEEEEAU, 8000.0f, -125.0f, 250.0f, 390.0f, 80.0f,
-     120.0f, -128.0f, 256.0f, 234.0f, 50.0f, 7U, 265, 704, 22, 14},
+     120.0f, -128.0f, 256.0f, 234.0f, 50.0f, 7U, 265, 704, 22, 14, true},
     /* Si (US): orange-red needles with long tails, 9k tach, 140 mph, six
-     * whole-mile drums, a small lamp left of REQUIRED */
+     * whole-mile drums, a small lamp left of REQUIRED, the Si logo where
+     * the EX prints UNLEADED FUEL ONLY */
     {"civic_ek_si", 0xEC2E22U, 9000.0f, -125.0f, 250.0f, 390.0f, 80.0f,
-     140.0f, -128.0f, 256.0f, 234.0f, 50.0f, 6U, 320, 716, 12, 9},
+     140.0f, -128.0f, 256.0f, 234.0f, 50.0f, 6U, 320, 716, 12, 9, false},
     /* Type R: yellow needles, 10k tach, 180 mph */
     {"civic_ek_type_r", 0xFFCC00U, 10000.0f, -130.0f, 260.0f, 364.0f, 44.0f,
-     180.0f, -130.0f, 260.0f, 218.0f, 30.0f, 7U, 0, 0, 0, 0},
+     180.0f, -130.0f, 260.0f, 218.0f, 30.0f, 7U, 0, 0, 0, 0, true},
     /* Spoon: green needles, 11k tach, 160 mph */
     {"civic_ek_spoon", 0x78E23CU, 11000.0f, -125.0f, 250.0f, 390.0f, 80.0f,
-     160.0f, -128.0f, 256.0f, 234.0f, 50.0f, 7U, 0, 0, 0, 0},
+     160.0f, -128.0f, 256.0f, 234.0f, 50.0f, 7U, 0, 0, 0, 0, true},
 };
 
 static inline const civic_ek_trim_t *civic_ek_trim(uint8_t trim)

@@ -655,7 +655,7 @@ def fuel_temp(t, folder, layout):
         f.ink(t["ink"], pump)
         f.ink(t["ink"], coolant)
     if t["style"] == "si":  # the Si logo at the top, between the scales
-        logo_file(f, "si", (240, 128), 64, SI_RED)
+        logo_file(f, "si", (240, 96), 64, SI_RED)
     for hub, dx in ((fuel_c, 22), (temp_c, -22)):
         f.screw((hub[0] + dx, hub[1] - 50), 5)
         f.screw((hub[0] + dx, hub[1] + 50), 5)
@@ -893,8 +893,10 @@ def si_comb(f, hub_ss, r_out, sweep, low_red):
 
 # Si speedo print, measured from photos of a US Si and scaled to the 240 px
 # face radius (the swapped layout scales it to 800 px).
+SI_KMH_INK = (172, 174, 180)  # the km/h print is greyer than the mph
+SI_ZERO_PAST = 7  # degrees the 0 numerals sit past their tick
 SI_KMH_LABEL = (184, 338)
-SI_MPH_LABEL = (150, 362)
+SI_MPH_LABEL = (158, 380)
 SI_MAINTENANCE_Y = (418, 432)
 SI_MAINTENANCE_CAP = 8
 SI_MAINTENANCE_WIDTH = 104
@@ -914,19 +916,20 @@ def si_speedo(t, folder, layout):
             f.tick(c, 241, 217, deg(mph), 3.2, t["ink"])
         else:
             f.tick(c, 241, 228, deg(mph), 1.8, t["ink"])
-    for mph in range(0, top + 1, 20):
+    for mph in range(20, top + 1, 20):
         f.numeral(str(mph), 38 * 0.66, deg(mph), (240, 240), 207, 3, t["ink"],
                   0.74 if mph < 100 else 0.64)
+    f.numeral("0", 38 * 0.66, deg(0) - SI_ZERO_PAST, (240, 240), 228, 0, t["ink"])
     # km/h: numbers outside, a round dot inside each, every 20 from 0
     kmh = 0
     while kmh * 0.621371 <= top:
         a = deg(kmh * 0.621371)
         x, y = polar((240, 240), 120, a)
-        f.ink(t["ink"], lambda d, x=x, y=y: d.ellipse(
+        f.ink(SI_KMH_INK, lambda d, x=x, y=y: d.ellipse(
             [f.s(x - 1.8), f.s(y - 1.8), f.s(x + 1.8), f.s(y + 1.8)], fill=255), soften=0.2)
-        f.numeral(str(kmh), 8.5, a, (240, 240), 150, 0, t["ink"], 0.74 if kmh < 100 else 0.66)
+        f.numeral(str(kmh), 8.5, a, (240, 240), 150, 0, SI_KMH_INK, 0.74 if kmh < 100 else 0.66)
         kmh += 20
-    f.stamp(t["ink"], f.glyph("km/h", 9.5, 0.95), SI_KMH_LABEL)
+    f.stamp(SI_KMH_INK, f.glyph("km/h", 9.5, 0.95), SI_KMH_LABEL)
     f.stamp(t["ink"], f.glyph("mph", 14, 0.95), SI_MPH_LABEL)
     speedo_counters(f)
     natural = f.glyph("MAINTENANCE", SI_MAINTENANCE_CAP).width / f.s(1)
@@ -956,36 +959,49 @@ def si_tach(t, folder, layout):
     f = Face(800, t)
     c, top = f.c, t["tach_max"] * 1000
     deg = lambda rpm: angle(rpm, top, TACH_SWEEP)
-    red = t["red_from"]
-    f.band(c, 401, 386, deg(red - 150), deg(top + 200), t["red"])
-    for rpm in range(0, top + 1, 250):
-        color = t["red"] if rpm >= red else t["ink"]
+    red, band_end = t["red_from"], top + 600
+    for rpm in range(0, red, 100):
         if rpm % 1000 == 0:
-            f.tick(c, 401, 352, deg(rpm), 7, color)
+            f.tick(c, 401, 366, deg(rpm), 7, t["ink"])
         elif rpm % 500 == 0:
-            f.tick(c, 401, 368, deg(rpm), 4, color)
+            f.tick(c, 401, 374, deg(rpm), 3.4, t["ink"])
         else:
-            f.tick(c, 401, 380, deg(rpm), 2.6, color)
+            f.tick(c, 401, 382, deg(rpm), 2.2, t["ink"])
+    # Wide red band at the rim from the redline to past the last numeral,
+    # cut by thin dark lines every 500 rpm.
+    f.band(c, 401, 374, deg(red), deg(band_end), t["red"])
+    for rpm in range(red + 500, band_end, 500):
+        f.tick(c, 403, 372, deg(rpm), 2.4, t["face"][1])
+    # Hatched zone inside the 8 and 9, traced from a Si photo (800 px, the
+    # 8k redline): a flat top level with the 8, the outer edge following the
+    # numerals round to a point below the 9, the inner edge nearly upright.
     hatch = Image.new("L", f.img.size, 0)
-    steps, a0, a1 = 100, deg(red - 600), deg(red + 900)
-    ImageDraw.Draw(hatch).polygon(
-        [polar(c, f.s(296), a0 + (a1 - a0) * i / steps) for i in range(steps + 1)] +
-        [polar(c, f.s(196), a1 - (a1 - a0) * i / steps) for i in range(steps + 1)], fill=255)
+    rot = deg(red) - deg(8000)  # follows the redline on other trims
+    # The arc runs at r 278 from the top's right corner (95.8 degrees,
+    # x 675) to 136 degrees.
+    arc = [polar((400, 400), 278, 95.8 + (136 - 95.8) * i / 40) for i in range(41)]
+    shape = [(590, 428)] + arc + [(586, 628), (532, 566)]
+    if rot:
+        shape = [polar((400, 400), math.hypot(x - 400, y - 400),
+                       math.degrees(math.atan2(x - 400, 400 - y)) + rot) for x, y in shape]
+    ImageDraw.Draw(hatch).polygon([(f.s(x), f.s(y)) for x, y in shape], fill=255)
     stripes = Image.new("L", f.img.size, 0)
     sd = ImageDraw.Draw(stripes)
-    S, pitch = f.S, f.s(24)
+    S, pitch, rise = f.S, f.s(27), math.tan(math.radians(22))
     y = -S
-    while y < 3 * S:  # stripes rising to the right, as on the face
-        sd.polygon([(0, y), (S, y - S * 0.9), (S, y - S * 0.9 + pitch * 0.5), (0, y + pitch * 0.5)], fill=255)
+    while y < 2 * S:  # shallow stripes rising to the right, as on the face
+        sd.polygon([(0, y), (S, y - S * rise), (S, y - S * rise + pitch * 0.55), (0, y + pitch * 0.55)],
+                   fill=255)
         y += pitch
     mask = ImageChops.multiply(hatch, stripes).filter(ImageFilter.GaussianBlur(SS * 0.35))
     f.img = Image.composite(Image.new("RGB", f.img.size, t["red"]), f.img, mask)
-    for n in range(t["tach_max"] + 1):
-        f.numeral(str(n), 62 * 0.66, deg(n * 1000), (400, 400), 352, 18,
+    for n in range(1, t["tach_max"] + 1):
+        f.numeral(str(n), 62 * 0.66, deg(n * 1000), (400, 400), 366, 16,
                   t["red"] if n * 1000 >= red else t["ink"], 0.74)
+    f.numeral("0", 62 * 0.66, deg(0) - SI_ZERO_PAST, (400, 400), 384, 0, t["ink"])
     # x1000r/min above the hub; higher when the trip window is under it
     f.stamp(t["ink"], f.glyph("x1000r/min", 22 * 400 / 372, 0.95),
-            (400, 268 if swapped() else 222))
+            (400, 242 if swapped() else 222))
     tach_counters(f)
     for x in (296, 504):
         f.screw((x, 404), 8)

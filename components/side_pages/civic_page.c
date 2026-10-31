@@ -323,6 +323,7 @@ void civic_page_set_layout(uint8_t index, bool swapped)
     gauge_restyle(&speedo);
     gauge_restyle(&fuel);
     gauge_restyle(&temp);
+    if (fuel_label) lv_obj_set_hidden(fuel_label, !trim->unleaded_label);
     needle_rgb_shown = trim->needle_rgb;
 }
 
