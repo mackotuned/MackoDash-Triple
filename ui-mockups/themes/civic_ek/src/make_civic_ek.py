@@ -87,7 +87,6 @@ TRIP_BOX = (288, 268, 512, 318)
 ODO_BOX = (267, 494, 533, 540)
 ODO_CELLS = 7
 MPH_Y = 588
-MPH_WIDTH = 121
 MAINTENANCE_Y = (699, 724)
 MAINTENANCE_CAP = 17
 MAINTENANCE_WIDTH = 238
@@ -229,7 +228,8 @@ class Face:
     def glyph(self, txt, cap, squeeze=1.0, italic=0.0, face=None, thin=0.0):
         """Text as an L mask with the given cap height (final px), squeezed;
         thin (a fraction of the cap) slims every stroke edge."""
-        f = ImageFont.truetype(face or MICRO, int(self.s(cap) * 1.5))
+        # Slimmed text is drawn larger first so the strokes thin evenly.
+        f = ImageFont.truetype(face or MICRO, int(self.s(cap) * (6 if thin else 1.5)))
         l, t, r, b = f.getbbox(txt)
         pad = int(self.s(8))
         m = Image.new("L", (r - l + 2 * pad, b - t + 2 * pad), 0)
@@ -552,8 +552,7 @@ def speedometer(t, folder, layout):
     speedo_counters(f)
     def mph(y):
         if t["style"] == "ex" and swapped():
-            natural = f.glyph("mph", 15).width / f.s(1)
-            f.stamp(t["ink"], f.glyph("mph", 15, MPH_WIDTH * 0.6 / natural, thin=LIGHT), (240, y))
+            f.stamp(t["ink"], f.glyph("mph", 15, 0.9, thin=LIGHT), (240, y))
         elif t["style"] == "ex":
             f.stamp(t["ink"], f.glyph("MPH", 20 * 0.66, 0.74, thin=LIGHT), (240, y))
         else:
@@ -581,6 +580,8 @@ def fuel_temp(t, folder, layout):
         hub_ss = (f.s(hub[0]), f.s(hub[1]))
         if t["band"]:
             f.band(hub_ss, r_out, r_in, a0, a1, t["band"])
+            # A thin white edge inside the band, the minor dashes' width.
+            f.band(hub_ss, r_in + 3, r_in, a0, a1, t["ink"])
         else:  # classic: a thin printed arc under the ticks
             f.band(hub_ss, r_out, r_out - 3, a0, a1, t["ink"])
         for i in range(5):
