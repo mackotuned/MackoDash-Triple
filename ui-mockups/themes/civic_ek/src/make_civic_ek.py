@@ -491,25 +491,29 @@ def drum_digits(img, box, text, white_last, px, rolling):
     return img
 
 
+EX_BAND_IN = 389  # the EX tach's thin blue band, 399 to here (800 px)
+EX_RED_IN = 377   # its orange redline band is wider
+
+
 def tachometer(t, folder, layout):
     f = Face(800, t)
     c, top = f.c, t["tach_max"] * 1000
     a_red = angle(t["red_from"], top, TACH_SWEEP)
-    f.band(c, 399, 380, TACH_SWEEP[0], a_red, t["band"])
-    f.band(c, 399, 380, a_red, TACH_SWEEP[1], t["red"])
-    for rpm in range(0, top + 1, 250):
+    f.band(c, 399, EX_BAND_IN, TACH_SWEEP[0], a_red, t["band"])
+    f.band(c, 399, EX_RED_IN, a_red, TACH_SWEEP[1], t["red"])
+    for rpm in range(0, t["red_from"], 500):
         deg = angle(rpm, top, TACH_SWEEP)
-        color = t["ink"]
         if rpm % 1000 == 0:
-            f.tick(c, 401, 356, deg, 5.5, color)
-        elif rpm % 500 == 0:
-            f.tick(c, 401, 368, deg, 4, color)
+            f.tick(c, EX_BAND_IN + 1, EX_BAND_IN - 26, deg, 5.5, t["ink"])
         else:
-            f.tick(c, 401, 380, deg, 2.8, color)
+            f.tick(c, EX_BAND_IN + 1, EX_BAND_IN - 16, deg, 4, t["ink"])
     numeral = 62 if t["tach_max"] < 10 else 54
-    for n in range(t["tach_max"] + 1):
+    for n in range(1, t["tach_max"] + 1):
         deg = angle(n * 1000, top, TACH_SWEEP)
-        f.numeral(str(n), numeral * 0.66, deg, (400, 400), 356, 18, t["ink"], 0.74 if n < 10 else 0.62)
+        f.numeral(str(n), numeral * 0.66, deg, (400, 400), EX_BAND_IN - 26, 8, t["ink"],
+                  0.74 if n < 10 else 0.62)
+    f.numeral("0", numeral * 0.66, angle(0, top, TACH_SWEEP) - SI_ZERO_PAST, (400, 400),
+              EX_BAND_IN - 4, 0, t["ink"])
     f.stamp(t["ink"], f.glyph("x1000r/min", 22 * 400 / 372, 0.95), (400, 222))
     tach_counters(f)
     for x in (296, 504):
@@ -548,21 +552,29 @@ def speedo_preview(out, t, folder, length, tail, deg, width):
 def speedometer(t, folder, layout):
     f = Face(480, t)
     c, top = f.c, t["speedo_max"]
-    if t["band"]:
-        f.band(c, 239, 227, SPEEDO_SWEEP[0], SPEEDO_SWEEP[1], t["band"])
+    ex = t["style"] == "ex"
+    if ex:  # thin band at the rim, the ticks inside it
+        f.band(c, 239, 233, SPEEDO_SWEEP[0], SPEEDO_SWEEP[1], t["band"])
+        rim, lengths = 233.5, (16, 12, 8)
+    else:
+        rim, lengths = 241, (31, 23, 14)
     for mph in range(0, top + 1, 5):
         deg = angle(mph, top, SPEEDO_SWEEP)
         if mph % 20 == 0:
-            f.tick(c, 241, 210, deg, 4, t["ink"])
+            f.tick(c, rim, rim - lengths[0], deg, 4, t["ink"])
         elif mph % 10 == 0:
-            f.tick(c, 241, 218, deg, 3, t["ink"])
+            f.tick(c, rim, rim - lengths[1], deg, 3, t["ink"])
         else:
-            f.tick(c, 241, 227, deg, 2.2, t["ink"])
+            f.tick(c, rim, rim - lengths[2], deg, 2.2, t["ink"])
     # The EX prints its mph numbers a little smaller than the Spoon.
-    numeral = (30 if t["style"] == "ex" else 34) if top <= 140 else 30
-    for mph in range(0, top + 1, 20):
-        f.numeral(str(mph), numeral * 0.66, angle(mph, top, SPEEDO_SWEEP), (240, 240), 210, 4, t["ink"],
-                  0.74 if mph < 100 else 0.64)
+    numeral = (30 if ex else 34) if top <= 140 else 30
+    r_num = rim - lengths[0]
+    for mph in range(20 if ex else 0, top + 1, 20):
+        f.numeral(str(mph), numeral * 0.66, angle(mph, top, SPEEDO_SWEEP), (240, 240), r_num,
+                  3 if ex else 4, t["ink"], 0.74 if mph < 100 else 0.64)
+    if ex:  # the 0 under the start of the scale
+        f.numeral("0", numeral * 0.66, angle(0, top, SPEEDO_SWEEP) - SI_ZERO_PAST, (240, 240),
+                  rim - 2, 0, t["ink"])
     kmh_scale(f, t, lambda v: angle(v, top, SPEEDO_SWEEP), top)
     speedo_counters(f)
     def mph(y):
@@ -911,13 +923,13 @@ def si_speedo(t, folder, layout):
     deg = lambda mph: angle(mph, top, SPEEDO_SWEEP)
     for mph in range(0, top + 1, 2):
         if mph % 20 == 0:
-            f.tick(c, 241, 207, deg(mph), 5, t["ink"])
+            f.tick(c, 241, 222, deg(mph), 5, t["ink"])
         elif mph % 10 == 0:
-            f.tick(c, 241, 217, deg(mph), 3.2, t["ink"])
+            f.tick(c, 241, 227, deg(mph), 3.2, t["ink"])
         else:
-            f.tick(c, 241, 228, deg(mph), 1.8, t["ink"])
+            f.tick(c, 241, 233, deg(mph), 1.8, t["ink"])
     for mph in range(20, top + 1, 20):
-        f.numeral(str(mph), 38 * 0.66, deg(mph), (240, 240), 207, 3, t["ink"],
+        f.numeral(str(mph), 38 * 0.66, deg(mph), (240, 240), 222, 3, t["ink"],
                   0.74 if mph < 100 else 0.64)
     f.numeral("0", 38 * 0.66, deg(0) - SI_ZERO_PAST, (240, 240), 228, 0, t["ink"])
     # km/h: numbers outside, a round dot inside each, every 20 from 0
@@ -962,11 +974,11 @@ def si_tach(t, folder, layout):
     red, band_end = t["red_from"], top + 600
     for rpm in range(0, red, 100):
         if rpm % 1000 == 0:
-            f.tick(c, 401, 366, deg(rpm), 7, t["ink"])
+            f.tick(c, 401, 374, deg(rpm), 7, t["ink"])
         elif rpm % 500 == 0:
-            f.tick(c, 401, 374, deg(rpm), 3.4, t["ink"])
+            f.tick(c, 401, 380, deg(rpm), 3.4, t["ink"])
         else:
-            f.tick(c, 401, 382, deg(rpm), 2.2, t["ink"])
+            f.tick(c, 401, 387, deg(rpm), 2.2, t["ink"])
     # Wide red band at the rim from the redline to past the last numeral,
     # cut by thin dark lines every 500 rpm.
     f.band(c, 401, 374, deg(red), deg(band_end), t["red"])
@@ -996,7 +1008,7 @@ def si_tach(t, folder, layout):
     mask = ImageChops.multiply(hatch, stripes).filter(ImageFilter.GaussianBlur(SS * 0.35))
     f.img = Image.composite(Image.new("RGB", f.img.size, t["red"]), f.img, mask)
     for n in range(1, t["tach_max"] + 1):
-        f.numeral(str(n), 62 * 0.66, deg(n * 1000), (400, 400), 366, 16,
+        f.numeral(str(n), 62 * 0.66, deg(n * 1000), (400, 400), 374, 12,
                   t["red"] if n * 1000 >= red else t["ink"], 0.74)
     f.numeral("0", 62 * 0.66, deg(0) - SI_ZERO_PAST, (400, 400), 384, 0, t["ink"])
     # x1000r/min above the hub; higher when the trip window is under it
