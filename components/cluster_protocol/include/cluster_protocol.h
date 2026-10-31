@@ -323,8 +323,8 @@ typedef struct {
  * each one's radio code and sends it on request. */
 #define CLUSTER_EXHAUST_BUTTON_COUNT 3U
 typedef enum {
-    CLUSTER_EXHAUST_BUTTON_OPEN = 0,
-    CLUSTER_EXHAUST_BUTTON_CLOSE,
+    CLUSTER_EXHAUST_BUTTON_CLOSE = 0, /* the remote's first slot closes it */
+    CLUSTER_EXHAUST_BUTTON_OPEN,
     CLUSTER_EXHAUST_BUTTON_THIRD,
 } cluster_exhaust_button_t;
 
