@@ -18,6 +18,7 @@
 #include "esp_rom_crc.h"
 #include "esp_wifi.h"
 #include "esp_wifi_default.h"
+#include "exhaust_service.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
@@ -161,6 +162,10 @@ static bool record_load(const uint8_t *blob, size_t size,
     }
     if (header.schema_version < 11U) {
         cluster_settings_set_auto_record_defaults(settings);
+    }
+    if (header.schema_version < 12U) {
+        /* The exhaust fields may start in schema 11's struct padding. */
+        cluster_settings_set_exhaust_defaults(settings);
     }
     *version = header.schema_version;
     return true;
@@ -335,6 +340,22 @@ static cJSON *settings_to_json(const cluster_settings_t *settings)
                             settings->screen_layout.civic_trim);
     cJSON_AddBoolToObject(screen_layout, "civicSwap",
                           settings->screen_layout.civic_swap);
+    cJSON *exhaust = cJSON_AddObjectToObject(root, "exhaust");
+    cJSON_AddBoolToObject(exhaust, "enabled", settings->exhaust.enabled);
+    cJSON_AddNumberToObject(exhaust, "mode", settings->exhaust.mode);
+    cJSON_AddNumberToObject(exhaust, "startupMode", settings->exhaust.startup_mode);
+    cJSON_AddBoolToObject(exhaust, "matchAll", settings->exhaust.match_all);
+    cJSON_AddBoolToObject(exhaust, "rpmRule", settings->exhaust.rpm_rule);
+    cJSON_AddBoolToObject(exhaust, "boostRule", settings->exhaust.boost_rule);
+    cJSON_AddBoolToObject(exhaust, "throttleRule", settings->exhaust.throttle_rule);
+    cJSON_AddBoolToObject(exhaust, "speedRule", settings->exhaust.speed_rule);
+    cJSON_AddNumberToObject(exhaust, "rpm", settings->exhaust.rpm);
+    cJSON_AddNumberToObject(exhaust, "boostTenthsKpa", settings->exhaust.boost_tenths_kpa);
+    cJSON_AddNumberToObject(exhaust, "throttlePercent", settings->exhaust.throttle_percent);
+    cJSON_AddNumberToObject(exhaust, "speedKph", settings->exhaust.speed_kph);
+    cJSON_AddNumberToObject(exhaust, "closeDelayTenths",
+                            settings->exhaust.close_delay_tenths);
+    cJSON_AddNumberToObject(appearance, "appColors", settings->exhaust.app_colors);
     cJSON *simulation = cJSON_AddObjectToObject(root, "simulation");
     cJSON_AddBoolToObject(simulation, "enabled",
                           settings_service_simulation_enabled());
@@ -413,6 +434,27 @@ static bool apply_patch(cluster_settings_t *settings, const char *key,
     SET_U16(settings->auto_record.start_rpm, "logging.autoStartRpm");
     SET_U8(settings->auto_record.start_kph, "logging.autoStartKph");
     SET_U8(settings->auto_record.stop_seconds, "logging.autoStopSeconds");
+    SET_BOOL(settings->exhaust.enabled, "exhaust.enabled");
+    SET_U8(settings->exhaust.mode, "exhaust.mode");
+    SET_U8(settings->exhaust.startup_mode, "exhaust.startupMode");
+    SET_BOOL(settings->exhaust.match_all, "exhaust.matchAll");
+    SET_BOOL(settings->exhaust.rpm_rule, "exhaust.rpmRule");
+    SET_BOOL(settings->exhaust.boost_rule, "exhaust.boostRule");
+    SET_BOOL(settings->exhaust.throttle_rule, "exhaust.throttleRule");
+    SET_BOOL(settings->exhaust.speed_rule, "exhaust.speedRule");
+    SET_U16(settings->exhaust.rpm, "exhaust.rpm");
+    SET_U8(settings->exhaust.throttle_percent, "exhaust.throttlePercent");
+    SET_U8(settings->exhaust.speed_kph, "exhaust.speedKph");
+    SET_U8(settings->exhaust.close_delay_tenths, "exhaust.closeDelayTenths");
+    SET_U8(settings->exhaust.app_colors, "appearance.appColors");
+    if (strcmp(key, "exhaust.boostTenthsKpa") == 0) {
+        if (!cJSON_IsNumber(value) || value->valuedouble < INT16_MIN ||
+            value->valuedouble > INT16_MAX) {
+            return false;
+        }
+        settings->exhaust.boost_tenths_kpa = (int16_t)value->valueint;
+        return true;
+    }
 
     size_t index;
     uint32_t number;
@@ -681,6 +723,7 @@ static esp_err_t air_command_handler(httpd_req_t *request)
         {"rear_up", CLUSTER_AIR_RIDE_REAR_UP},
         {"rear_down", CLUSTER_AIR_RIDE_REAR_DOWN},
         {"release", CLUSTER_AIR_RIDE_RELEASE},
+        {"air_out", CLUSTER_AIR_RIDE_AIR_OUT},
     };
     bool found = false;
     cluster_air_ride_command_code_t command = CLUSTER_AIR_RIDE_RELEASE;
@@ -699,7 +742,12 @@ static esp_err_t air_command_handler(httpd_req_t *request)
         return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST,
                                    "Unknown Air Ride command");
     }
-    if (air_command_callback(command, air_callback_context) != ESP_OK) {
+    const esp_err_t result = air_command_callback(command, air_callback_context);
+    if (result == ESP_ERR_NOT_ALLOWED) {
+        httpd_resp_set_status(request, "409 Conflict");
+        return httpd_resp_sendstr(request, "Car is moving");
+    }
+    if (result != ESP_OK) {
         httpd_resp_set_status(request, "503 Service Unavailable");
         return httpd_resp_sendstr(request, "Air Ride link is not armed");
     }
@@ -976,7 +1024,7 @@ static esp_err_t start_http(void)
 {
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.stack_size = 8192;
-    config.max_uri_handlers = 28;  /* 14 here, 6 OTA and diagnostics, 2 theme, 4 data */
+    config.max_uri_handlers = 30;  /* 14 here, 6 OTA and diagnostics, 2 theme, 4 data, 2 exhaust */
     /* httpd needs max_open_sockets + 3 LWIP sockets, and the DNS server and
      * cluster UDP link hold more. With the default CONFIG_LWIP_MAX_SOCKETS=10,
      * the stock value (7) leaves accept() failing under load. 5 fits; with
@@ -1015,6 +1063,8 @@ static esp_err_t start_http(void)
                         "register theme service");
     ESP_RETURN_ON_ERROR(data_service_register(http_server), TAG,
                         "register data service");
+    ESP_RETURN_ON_ERROR(exhaust_service_register(http_server), TAG,
+                        "register exhaust service");
     return ota_service_register(http_server);
 }
 
@@ -1115,6 +1165,28 @@ esp_err_t settings_service_set_theme(uint8_t theme, uint8_t civic_trim,
         current_settings = updated;
     }
     if (persist) error = settings_save_locked();
+    xSemaphoreGive(settings_mutex);
+    if (changed && error == ESP_OK && changed_callback) {
+        changed_callback(&updated, changed_context);
+    }
+    return error;
+}
+
+esp_err_t settings_service_set_exhaust_mode(uint8_t mode)
+{
+    if (!settings_mutex || mode >= CLUSTER_EXHAUST_MODE_COUNT) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    xSemaphoreTake(settings_mutex, portMAX_DELAY);
+    const bool changed = current_settings.exhaust.mode != mode;
+    cluster_settings_t updated = current_settings;
+    esp_err_t error = ESP_OK;
+    if (changed) {
+        updated.exhaust.mode = mode;
+        updated.revision = next_revision(current_settings.revision);
+        current_settings = updated;
+        error = settings_save_locked();
+    }
     xSemaphoreGive(settings_mutex);
     if (changed && error == ESP_OK && changed_callback) {
         changed_callback(&updated, changed_context);

@@ -5,6 +5,7 @@
 #include "center_display.h"
 #include "center_link.h"
 #include "data_service.h"
+#include "exhaust_service.h"
 #include "cluster_board_config.h"
 #include "cluster_ota.h"
 #include "cluster_protocol.h"
@@ -225,6 +226,7 @@ void app_main(void)
                                 diagnostics.live_data ? hondata.gear : 0U,
                                 diagnostics.live_data && !simulation_enabled,
                                 now_ms);
+            exhaust_service_update(&wireless, now_ms);
         }
         center_link_boot_tick();
         if (now_ms - last_status_ms >= STATUS_PERIOD_MS) {

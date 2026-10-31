@@ -26,5 +26,9 @@ void data_service_update(const cluster_vehicle_fast_t *vehicle, uint8_t gear,
  * UINT16_MAX when there is none. */
 void data_service_set_fuel_mv(uint16_t mv);
 
+/* Road speed when the data is fresh and has it; false otherwise (car off,
+ * no CAN). */
+bool data_service_speed(uint16_t *tenths_kph);
+
 /* Starts or stops a log by hand (app or knob). */
 esp_err_t data_service_record(bool recording);

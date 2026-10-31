@@ -103,6 +103,22 @@ void cluster_settings_set_auto_record_defaults(cluster_settings_t *settings)
     settings->auto_record.stop_seconds = 60U;
 }
 
+void cluster_settings_set_exhaust_defaults(cluster_settings_t *settings)
+{
+    settings->exhaust = (cluster_exhaust_settings_t){
+        .enabled = true,
+        .mode = CLUSTER_EXHAUST_CLOSED,
+        .startup_mode = CLUSTER_EXHAUST_CLOSED,
+        .rpm_rule = true,
+        .boost_rule = true,
+        .rpm = 4500U,
+        .boost_tenths_kpa = 345, /* 5 psi */
+        .throttle_percent = 70U,
+        .speed_kph = 72U,        /* 45 mph */
+        .close_delay_tenths = 30U,
+    };
+}
+
 static uint16_t clamp_u16(uint16_t value, uint16_t minimum, uint16_t maximum)
 {
     if (value < minimum) return minimum;
@@ -157,6 +173,7 @@ void cluster_settings_set_defaults(cluster_settings_t *settings)
     cluster_settings_set_layout_defaults(settings);
     cluster_settings_set_screen_defaults(settings);
     cluster_settings_set_auto_record_defaults(settings);
+    cluster_settings_set_exhaust_defaults(settings);
 }
 
 bool cluster_settings_validate(cluster_settings_t *settings)
@@ -265,6 +282,20 @@ bool cluster_settings_validate(cluster_settings_t *settings)
     if (auto_record->start_kph > 250U) auto_record->start_kph = 250U;
     if (auto_record->stop_seconds < 10U) auto_record->stop_seconds = 10U;
     unchanged &= memcmp(&auto_before, auto_record, sizeof(auto_before)) == 0;
+    cluster_exhaust_settings_t *exhaust = &settings->exhaust;
+    const cluster_exhaust_settings_t exhaust_before = *exhaust;
+    if (exhaust->mode >= CLUSTER_EXHAUST_MODE_COUNT) exhaust->mode = CLUSTER_EXHAUST_CLOSED;
+    if (exhaust->startup_mode > CLUSTER_EXHAUST_STARTUP_LAST) {
+        exhaust->startup_mode = CLUSTER_EXHAUST_CLOSED;
+    }
+    exhaust->rpm = clamp_u16(exhaust->rpm, 1000U, 9500U);
+    if (exhaust->boost_tenths_kpa < -1000) exhaust->boost_tenths_kpa = -1000;
+    if (exhaust->boost_tenths_kpa > 2500) exhaust->boost_tenths_kpa = 2500;
+    if (exhaust->throttle_percent > 100U) exhaust->throttle_percent = 100U;
+    if (exhaust->speed_kph > 250U) exhaust->speed_kph = 250U;
+    if (exhaust->close_delay_tenths > 200U) exhaust->close_delay_tenths = 200U;
+    if (exhaust->app_colors > 1U) exhaust->app_colors = 0U;
+    unchanged &= memcmp(&exhaust_before, exhaust, sizeof(exhaust_before)) == 0;
     cluster_screen_layout_settings_t *layout = &settings->screen_layout;
     if (layout->pressure_style >= CLUSTER_SETTINGS_PRESSURE_STYLE_COUNT) {
         layout->pressure_style = 0U;

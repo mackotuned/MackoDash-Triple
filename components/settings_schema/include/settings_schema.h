@@ -9,8 +9,8 @@
 extern "C" {
 #endif
 
-#define CLUSTER_SETTINGS_SCHEMA_VERSION 11U
-/* Oldest record that still loads: versions 6 to 10 are prefixes of the
+#define CLUSTER_SETTINGS_SCHEMA_VERSION 12U
+/* Oldest record that still loads: versions 6 to 11 are prefixes of the
  * current struct; their missing fields take defaults. */
 #define CLUSTER_SETTINGS_SCHEMA_PREVIOUS_VERSION 6U
 /* Pressure page layouts (cluster_pressure_style_t). */
@@ -188,6 +188,38 @@ typedef struct {
     uint8_t stop_seconds;
 } cluster_auto_record_settings_t;
 
+/* Exhaust cutout valve, driven through its remote's radio codes. */
+typedef enum {
+    CLUSTER_EXHAUST_CLOSED = 0,
+    CLUSTER_EXHAUST_OPEN,
+    CLUSTER_EXHAUST_DYNAMIC,
+    CLUSTER_EXHAUST_MODE_COUNT,
+} cluster_exhaust_mode_t;
+
+/* What the valve does when the dash starts: a mode, or the last one used. */
+#define CLUSTER_EXHAUST_STARTUP_LAST CLUSTER_EXHAUST_MODE_COUNT
+
+/* Added in schema 12. In dynamic mode the valve opens while the rules match
+ * (any one, or all with match_all) and closes once they have not matched
+ * for close_delay_tenths. */
+typedef struct {
+    bool enabled;
+    uint8_t mode;         /* cluster_exhaust_mode_t, the Home buttons */
+    uint8_t startup_mode; /* a mode or CLUSTER_EXHAUST_STARTUP_LAST */
+    bool match_all;
+    bool rpm_rule;
+    bool boost_rule;
+    bool throttle_rule;
+    bool speed_rule;
+    uint16_t rpm;
+    int16_t boost_tenths_kpa;
+    uint8_t throttle_percent;
+    uint8_t speed_kph;
+    uint8_t close_delay_tenths;
+    /* The app's colours: 0 red, 1 silver. */
+    uint8_t app_colors;
+} cluster_exhaust_settings_t;
+
 typedef struct {
     uint16_t schema_version;
     uint16_t revision;
@@ -201,6 +233,7 @@ typedef struct {
     cluster_logging_settings_t logging;
     cluster_screen_layout_settings_t screen_layout;
     cluster_auto_record_settings_t auto_record;
+    cluster_exhaust_settings_t exhaust;
 } cluster_settings_t;
 
 void cluster_settings_set_defaults(cluster_settings_t *settings);
@@ -213,6 +246,8 @@ void cluster_settings_set_screen_defaults(cluster_settings_t *settings);
 bool cluster_settings_side_view_valid(uint8_t view);
 /* Defaults for the schema 11 auto-record triggers only. */
 void cluster_settings_set_auto_record_defaults(cluster_settings_t *settings);
+/* Defaults for the schema 12 exhaust fields only. */
+void cluster_settings_set_exhaust_defaults(cluster_settings_t *settings);
 bool cluster_settings_validate(cluster_settings_t *settings);
 
 #ifdef __cplusplus

@@ -1,4 +1,5 @@
 #include "center_link.h"
+#include "exhaust_service.h"
 
 #include <inttypes.h>
 #include <stdatomic.h>
@@ -418,6 +419,12 @@ static void receive_task(void *argument)
             handle_knob_command(&view);
         } else if (view.type == CLUSTER_MSG_CLIMATE_STATE) {
             handle_climate_state(&view, frame, frame_size);
+        } else if (view.type == CLUSTER_MSG_EXHAUST_STATE) {
+            cluster_exhaust_state_t exhaust;
+            if (cluster_exhaust_state_decode(view.payload, view.payload_size,
+                                             &exhaust) == CLUSTER_PROTOCOL_OK) {
+                exhaust_service_store_state(&exhaust);
+            }
         } else if (view.type == CLUSTER_MSG_AIR_RIDE_STATE) {
             cluster_air_ride_state_t state;
             if (cluster_air_ride_state_decode(view.payload, view.payload_size,

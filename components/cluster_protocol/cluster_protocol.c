@@ -206,7 +206,7 @@ cluster_protocol_result_t cluster_air_ride_command_encode(
     if (payload_capacity < CLUSTER_AIR_RIDE_COMMAND_PAYLOAD_SIZE) {
         return CLUSTER_PROTOCOL_BUFFER_TOO_SMALL;
     }
-    if (command->code > CLUSTER_AIR_RIDE_REAR_DOWN) {
+    if (command->code > CLUSTER_AIR_RIDE_AIR_OUT) {
         return CLUSTER_PROTOCOL_INVALID_ARGUMENT;
     }
 
@@ -231,7 +231,7 @@ cluster_protocol_result_t cluster_air_ride_command_decode(
     if (payload[0] != CLUSTER_AIR_RIDE_PAYLOAD_VERSION) {
         return CLUSTER_PROTOCOL_BAD_VERSION;
     }
-    if (payload[1] > (uint8_t)CLUSTER_AIR_RIDE_REAR_DOWN) {
+    if (payload[1] > (uint8_t)CLUSTER_AIR_RIDE_AIR_OUT) {
         return CLUSTER_PROTOCOL_INVALID_ARGUMENT;
     }
 
@@ -711,5 +711,84 @@ cluster_protocol_result_t cluster_ota_offer_decode(
     }
     offer->target = (cluster_ota_target_t)payload[1];
     offer->image_size = read_u32_le(&payload[2]);
+    return CLUSTER_PROTOCOL_OK;
+}
+
+cluster_protocol_result_t cluster_exhaust_command_encode(
+    const cluster_exhaust_command_t *command,
+    uint8_t *payload,
+    size_t payload_capacity)
+{
+    if (!command || !payload || command->action >= CLUSTER_EXHAUST_ACTION_COUNT ||
+        command->button >= CLUSTER_EXHAUST_BUTTON_COUNT) {
+        return CLUSTER_PROTOCOL_INVALID_ARGUMENT;
+    }
+    if (payload_capacity < CLUSTER_EXHAUST_COMMAND_PAYLOAD_SIZE) {
+        return CLUSTER_PROTOCOL_BUFFER_TOO_SMALL;
+    }
+    payload[0] = CLUSTER_EXHAUST_PAYLOAD_VERSION;
+    payload[1] = command->action;
+    payload[2] = command->button;
+    return CLUSTER_PROTOCOL_OK;
+}
+
+cluster_protocol_result_t cluster_exhaust_command_decode(
+    const uint8_t *payload,
+    size_t payload_size,
+    cluster_exhaust_command_t *command)
+{
+    if (!payload || !command) return CLUSTER_PROTOCOL_INVALID_ARGUMENT;
+    if (payload_size != CLUSTER_EXHAUST_COMMAND_PAYLOAD_SIZE) {
+        return CLUSTER_PROTOCOL_BAD_LENGTH;
+    }
+    if (payload[0] != CLUSTER_EXHAUST_PAYLOAD_VERSION) {
+        return CLUSTER_PROTOCOL_BAD_VERSION;
+    }
+    if (payload[1] >= CLUSTER_EXHAUST_ACTION_COUNT ||
+        payload[2] >= CLUSTER_EXHAUST_BUTTON_COUNT) {
+        return CLUSTER_PROTOCOL_INVALID_ARGUMENT;
+    }
+    command->action = payload[1];
+    command->button = payload[2];
+    return CLUSTER_PROTOCOL_OK;
+}
+
+cluster_protocol_result_t cluster_exhaust_state_encode(
+    const cluster_exhaust_state_t *state,
+    uint8_t *payload,
+    size_t payload_capacity)
+{
+    if (!state || !payload) return CLUSTER_PROTOCOL_INVALID_ARGUMENT;
+    if (payload_capacity < CLUSTER_EXHAUST_STATE_PAYLOAD_SIZE) {
+        return CLUSTER_PROTOCOL_BUFFER_TOO_SMALL;
+    }
+    payload[0] = CLUSTER_EXHAUST_PAYLOAD_VERSION;
+    payload[1] = (uint8_t)((state->connected ? 1U : 0U) |
+                           (state->radio_ready ? 2U : 0U));
+    payload[2] = state->learned_mask;
+    payload[3] = state->learning;
+    payload[4] = state->learn_result;
+    return CLUSTER_PROTOCOL_OK;
+}
+
+cluster_protocol_result_t cluster_exhaust_state_decode(
+    const uint8_t *payload,
+    size_t payload_size,
+    cluster_exhaust_state_t *state)
+{
+    if (!payload || !state) return CLUSTER_PROTOCOL_INVALID_ARGUMENT;
+    if (payload_size != CLUSTER_EXHAUST_STATE_PAYLOAD_SIZE) {
+        return CLUSTER_PROTOCOL_BAD_LENGTH;
+    }
+    if (payload[0] != CLUSTER_EXHAUST_PAYLOAD_VERSION) {
+        return CLUSTER_PROTOCOL_BAD_VERSION;
+    }
+    *state = (cluster_exhaust_state_t){
+        .connected = (payload[1] & 1U) != 0U,
+        .radio_ready = (payload[1] & 2U) != 0U,
+        .learned_mask = payload[2],
+        .learning = payload[3],
+        .learn_result = payload[4],
+    };
     return CLUSTER_PROTOCOL_OK;
 }

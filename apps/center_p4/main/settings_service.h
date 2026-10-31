@@ -69,6 +69,10 @@ esp_err_t settings_service_set_theme(uint8_t theme, uint8_t civic_trim,
                                      bool persist);
 
 /* Backs /api/climate/state and /api/climate/command for the phone UI. */
+/* The exhaust mode the Home buttons set (cluster_exhaust_mode_t); used at
+ * startup for the configured startup mode. */
+esp_err_t settings_service_set_exhaust_mode(uint8_t mode);
+
 void settings_service_set_climate_handlers(
     settings_climate_state_cb_t state_callback,
     settings_climate_command_cb_t command_callback);

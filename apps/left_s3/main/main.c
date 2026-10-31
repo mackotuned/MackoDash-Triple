@@ -81,6 +81,17 @@ static void climate_state_changed(const cluster_climate_state_t *state,
     }
 }
 
+static void exhaust_state_changed(const cluster_exhaust_state_t *state)
+{
+    uint8_t payload[CLUSTER_EXHAUST_STATE_PAYLOAD_SIZE];
+    if (cluster_exhaust_state_encode(state, payload, sizeof(payload)) ==
+        CLUSTER_PROTOCOL_OK) {
+        cluster_wireless_send_message(CLUSTER_WIRELESS_ROLE_CENTER,
+                                      CLUSTER_MSG_EXHAUST_STATE, payload,
+                                      sizeof(payload));
+    }
+}
+
 static void handle_message(const cluster_frame_view_t *view)
 {
     switch (view->type) {
@@ -154,6 +165,14 @@ static void handle_message(const cluster_frame_view_t *view)
         }
         break;
     }
+    case CLUSTER_MSG_EXHAUST_COMMAND: {
+        cluster_exhaust_command_t command;
+        if (cluster_exhaust_command_decode(view->payload, view->payload_size,
+                                           &command) == CLUSTER_PROTOCOL_OK) {
+            ESP_ERROR_CHECK_WITHOUT_ABORT(climate_link_exhaust(&command));
+        }
+        break;
+    }
     default:
         break;
     }
@@ -195,6 +214,7 @@ void app_main(void)
             climate_started = true;
             /* Rejoining the network proves a new firmware; keep it. */
             cluster_ota_mark_valid();
+            climate_link_set_exhaust_callback(exhaust_state_changed);
             ESP_ERROR_CHECK_WITHOUT_ABORT(
                 climate_link_start(climate_state_changed, NULL));
         }

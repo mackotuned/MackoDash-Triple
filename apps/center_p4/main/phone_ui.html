@@ -20,26 +20,31 @@
    the knob. Home, Air Ride and Climate fit the screen (portrait, landscape,
    head unit). Compatibility: no flexbox gap, no inset, no aspect-ratio. */
 :root{
-  --bg:#070708;--panel:#121214;--panel2:#18181b;--line:#26262b;--line2:#34343a;
-  --ink:#f4f4f2;--muted:#8b8b93;--dim:#55555c;
-  --red:#e4002b;--red2:#ff1f45;--redglow:rgba(228,0,43,.35);
-  --acc:#e4002b;--acc-hi:#ff1f45;--acc-lo:#b0001e;--acc-glow:rgba(228,0,43,.35);--acc-tint:rgba(228,0,43,.15);--acc-ink:#fff;
-  --warn:#ff1f45;--warn-lo:#8a0019;--warn-line:#5a1020;--tank:#ff1f45;--cold:#3aa0ff;--mid:#7d5cff;--hot:#ff1f45;
-  --bgglow:rgba(228,0,43,.14);--tex:rgba(255,255,255,.014);
-  --amber:#ffb020;--green:#39ff8c;--blue:#3aa0ff;
+  --bg:#0d0d0f;--panel:#18181b;--panel2:#202024;--line:#2f2f35;--line2:#3a3a41;
+  --ink:#f3f3f3;--muted:#a3a3ab;--dim:#5c5c64;
+  --red:#ff2b3a;--red2:#ff4a55;--redglow:rgba(255,43,58,.35);
+  --acc:#ff2b3a;--acc-hi:#ff4a55;--acc-lo:#c8101f;--acc-glow:rgba(255,43,58,.4);--acc-tint:rgba(255,43,58,.14);--acc-ink:#fff;
+  --warn:#ff4a3a;--warn-lo:#8a0019;--warn-line:#5a1020;--tank:#f3f3f3;--cold:#5bb0ff;--mid:#9a8ed7;--hot:#ff4a3a;
+  --tex:rgba(255,255,255,.03);
+  --amber:#ffb020;--green:#39d98a;--blue:#5bb0ff;
+  /* Button lights, the dark readout wells and the plastic buttons. */
+  --led:#ff2b3a;--led-off:#2a1517;--led-glow:rgba(255,43,58,.75);--well:#09090a;--well-line:#241a1b;
+  --btn-hi:#2a2a2f;--btn-lo:#1c1c20;--bar-bg:rgba(13,13,15,.97);
   --f-disp:"Roboto Condensed","sans-serif-condensed","Arial Narrow","Helvetica Neue",Arial,sans-serif;
   --f-body:Roboto,"Segoe UI","Helvetica Neue",Arial,sans-serif;
   --top:58px;--bar:80px;--rail:0px;--pad:12px;
   --st:0px;--sb:0px;--sl:0px;--sr:0px;
 }
+/* Silver: the same look with lighter graphite panels. */
+html.silver{--bg:#1a1b1d;--panel:#2b2d31;--panel2:#33363b;--line:#45484e;--line2:#53575e;--ink:#fff;--muted:#b9bbc0;--dim:#7a7d84;
+  --tank:#fff;--btn-hi:#3e4146;--btn-lo:#2a2c30;--bar-bg:rgba(26,27,29,.97);--well:#111214;--well-line:#3a2a2c;--tex:rgba(255,255,255,.035);--led-off:#1c1d20}
 @supports (padding-top:env(safe-area-inset-top)){
   :root{--st:env(safe-area-inset-top);--sb:env(safe-area-inset-bottom);--sl:env(safe-area-inset-left);--sr:env(safe-area-inset-right)}
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html{background:var(--bg);-webkit-text-size-adjust:100%;text-size-adjust:100%}
 body{margin:0;color:var(--ink);font:15px/1.35 var(--f-body);
-  background:radial-gradient(ellipse at 0 0,var(--bgglow) 0,transparent 45%),
-    repeating-linear-gradient(45deg,var(--tex) 0,var(--tex) 2px,transparent 2px,transparent 5px),var(--bg);
+  background:radial-gradient(var(--tex) 1px,transparent 1px) 0 0/3px 3px,var(--bg);
   background-attachment:fixed;-webkit-user-select:none;user-select:none;overscroll-behavior:none}
 body.locked{overflow:hidden;position:fixed;left:0;right:0;top:0;bottom:0}
 button,input,select{font:inherit;color:inherit}
@@ -48,7 +53,7 @@ svg{display:block}
 
 /* ---------- top bar ---------- */
 .top{position:fixed;z-index:20;top:0;left:0;right:0;height:calc(var(--top) + var(--st));display:flex;align-items:center;padding:var(--st) calc(14px + var(--sr)) 0 calc(14px + var(--sl));
-  background:rgba(7,7,8,.97);border-bottom:1px solid var(--line)}
+  background:var(--bar-bg);border-bottom:1px solid var(--line)}
 .top:after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;
   background:linear-gradient(90deg,var(--acc) 0,var(--acc) 120px,transparent 120px,transparent 128px,var(--acc) 128px,var(--acc) 148px,transparent 148px)}
 .mark{display:block;height:38px;width:auto;flex:none}
@@ -66,12 +71,12 @@ svg{display:block}
 
 /* ---------- navigation: 3 big tabs (bottom bar on portrait, rail on landscape) ---------- */
 .nav{position:fixed;z-index:30;left:0;right:0;bottom:0;height:calc(var(--bar) + var(--sb));display:flex;
-  padding-bottom:var(--sb);background:rgba(10,10,12,.98);border-top:1px solid var(--line)}
+  padding-bottom:var(--sb);background:var(--bar-bg);border-top:1px solid var(--line)}
 .nav button{flex:1;position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;color:var(--muted);min-width:0}
 .nav svg{width:30px;height:30px;margin-bottom:6px}
 .nav span{font:800 italic 13px/1 var(--f-disp);letter-spacing:.14em;text-transform:uppercase}
 .nav button.on{color:var(--ink);background:linear-gradient(180deg,var(--acc-tint),transparent)}
-.nav button.on:before{content:"";position:absolute;top:0;left:18%;right:18%;height:3px;background:var(--acc);box-shadow:0 0 14px var(--acc)}
+.nav button.on:before{content:"";position:absolute;top:0;left:18%;right:18%;height:3px;background:var(--led);box-shadow:0 0 10px var(--led-glow)}
 .nav button.on svg{color:var(--acc-hi)}
 .main{padding-top:calc(var(--top) + var(--st));padding-bottom:calc(var(--bar) + var(--sb))}
 .page{display:none}
@@ -208,7 +213,6 @@ select option{background:#121214;color:var(--ink)}
   .rocker svg{width:34px;height:34px}.rocker b{font-size:14px}
   .tbtns{margin:2px 0 8px}.tbtns button{height:42px}
   .dial .big{font-size:52px}
-  .c-fan,.c-mode{padding-top:34px}
   .cnote{display:none}
 }
 @media (max-width:420px){
@@ -235,42 +239,6 @@ select option{background:#121214;color:var(--ink)}
   font:700 16px/26px var(--f-body);text-align:center;opacity:0}
 .tcard.on .tick{opacity:1}
 
-/* ======================================================================
-   GRAPHITE theme — matches the Graphite dashboard: flat graphite face,
-   ice-blue accent, coral warning, upright DIN-style lettering.
-   ====================================================================== */
-html.graphite{
-  --bg:#090a0c;--panel:#14171b;--panel2:#1a1e23;--line:#262a30;--line2:#363c44;
-  --ink:#eef0f2;--muted:#868d97;--dim:#5a616b;
-  --acc:#5ec8f2;--acc-hi:#7fd5f6;--acc-lo:#2f9fcc;--acc-glow:rgba(94,200,242,.3);--acc-tint:rgba(94,200,242,.13);--acc-ink:#0c0e11;
-  --warn:#ff564a;--warn-lo:#7a2a24;--warn-line:#3a2a2c;--tank:#eef0f2;--cold:#5ec8f2;--mid:#9aa3ad;--hot:#ff564a;
-  --amber:#5ec8f2;--green:#61d6a3;--blue:#5ec8f2;
-  --bgglow:rgba(94,200,242,.05);--tex:transparent;
-  --f-disp:Bahnschrift,"DIN Alternate","DIN Next LT Pro",Barlow,Roboto,"Segoe UI",Arial,sans-serif;
-}
-html.graphite *{font-style:normal!important}
-html.graphite .card:before,html.graphite .sec-h:before,html.graphite .ptitle:before{transform:none;border-radius:2px}
-html.graphite .chip{transform:none}
-html.graphite .top:after{background:linear-gradient(90deg,var(--acc) 0,var(--acc) 120px,transparent 220px)}
-html.graphite .scr .val,html.graphite .scr .tankv,html.graphite .dial .big,html.graphite .bright .big,
-html.graphite .stp output,html.graphite .readout strong{font-weight:300}
-html.graphite .scr{background:radial-gradient(ellipse at 50% 0,#171a1f 0,#08090b 75%);border-color:#22262c}
-html.graphite .scr .box{fill:rgba(255,255,255,.02);stroke:#2a2f36}
-html.graphite .scr .tankv{font-size:42px}
-html.graphite .tankbox{fill:rgba(9,10,12,.95);stroke:#2f353d}
-html.graphite .scr .bar-bg{fill:#22262c}
-html.graphite .rocker button,html.graphite .axbtn,html.graphite .comp,html.graphite .tbtns button,html.graphite .bank button{background:linear-gradient(180deg,#1d2126,#14171b)}
-html.graphite .rocker{border-color:#363c44;background:#0b0c0e}
-html.graphite .rocker button.act,html.graphite .bank button.on,html.graphite .axbtn.on{background:var(--acc);box-shadow:0 0 18px var(--acc-glow)}
-html.graphite .rocker button.act b,html.graphite .rocker button.act small{color:var(--acc-ink)}
-html.graphite .bank button.on small,html.graphite .bank button.on b{color:var(--acc-ink)}
-html.graphite .dial .track{stroke:#1c2025}
-html.graphite .dial .knob{stroke:#090a0c}
-html.graphite .wheel .ql.on,html.graphite .wheel .hl.on{fill:var(--acc-ink)}
-html.graphite .remote{background:linear-gradient(165deg,#1b1f24,#121418)}
-@media (orientation:portrait){
-  html.graphite .air{background:linear-gradient(165deg,#252a31 0,#171a1f 38%,#0e1013 100%);border-color:#2c3239}
-}
 /* Home, Air Ride and Climate fit the screen; if a small screen runs out of
    room they scroll inside instead of clipping. */
 .page.fit.on{overflow-y:auto}
@@ -278,85 +246,114 @@ html.graphite .remote{background:linear-gradient(165deg,#1b1f24,#121418)}
 .pill.live{color:var(--green);border-color:#1f4d3a}.pill.bad{color:var(--warn);border-color:var(--warn-line)}
 
 /* ======================================================================
-   HOME (read only): four pressures across the top, tank and climate below
+   HOME: four pressures, tank and climate, then the exhaust valve
    ====================================================================== */
 .home{flex:1;display:flex;flex-direction:column;min-height:0}
-.h-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;font:800 italic 13px/1 var(--f-disp);letter-spacing:.2em;color:var(--muted);text-transform:uppercase}
-.h-tiles{flex:1.5;display:grid;grid-template-columns:repeat(4,1fr);grid-gap:12px;gap:12px;min-height:0}
-.h-tile,.h-tank{display:flex;flex-direction:column;min-height:0;padding:14px 16px 16px;border-radius:16px;border:1px solid var(--line);background:linear-gradient(160deg,var(--panel2),var(--panel))}
+.h-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;font:700 13px/1 var(--f-disp);letter-spacing:.2em;color:var(--muted);text-transform:uppercase}
+.h-tiles{flex:1.4;display:grid;grid-template-columns:repeat(4,1fr);grid-gap:12px;gap:12px;min-height:0}
+.h-tile,.h-tank,.h-exh{display:flex;flex-direction:column;min-height:0;padding:12px 16px 14px;border-radius:10px;border:1px solid var(--line);
+  background:radial-gradient(var(--tex) 1px,transparent 1px) 0 0/3px 3px,var(--panel);box-shadow:inset 0 1px 0 rgba(255,255,255,.05),0 2px 0 #000}
 .h-tile{justify-content:space-between}
-.h-tile span,.h-tank span{font:800 italic 18px/1 var(--f-disp);letter-spacing:.2em;color:var(--muted)}
-.h-tile b{font:800 italic 104px/1 var(--f-disp);text-align:center;font-variant-numeric:tabular-nums}
-.h-tile.low b{color:var(--amber)}
-.h-bar{height:8px;border-radius:4px;background:#0d0d0f;overflow:hidden}
-.h-bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .3s}
+.h-tile span,.h-tank span,.x-stat span{font:700 15px/1 var(--f-disp);letter-spacing:.16em;color:var(--muted);text-transform:uppercase}
+.h-tile b{font:700 84px/1 var(--f-disp);font-variant-numeric:tabular-nums}
+.h-tile.low b,.h-tile.low span{color:var(--amber)}
+.h-bar{height:8px;border-radius:2px;background:var(--well);overflow:hidden}
+.h-bar i{display:block;height:100%;width:0;background:var(--led);transition:width .3s}
+.h-tile.low .h-bar i{background:var(--amber)}
 .h-low{flex:1;display:grid;grid-template-columns:1fr 2fr;grid-gap:12px;gap:12px;margin-top:12px;min-height:0}
 .h-tank{justify-content:center}
-.h-tank b{margin:8px 0 10px;font:800 italic 56px/1 var(--f-disp);font-variant-numeric:tabular-nums;color:var(--tank)}
-.h-tank b small{font-size:18px;color:var(--muted);font-style:normal}
-.h-note{margin-top:8px;font-size:12px;color:var(--muted)}
-.h-clim{display:flex;align-items:center;padding:14px 22px;border-radius:16px;text-align:left;border:1px solid var(--line2);
-  background:linear-gradient(180deg,#26262b,#151518);box-shadow:0 3px 0 #050506}
+.h-tank b{margin:6px 0 8px;font:700 50px/1 var(--f-disp);font-variant-numeric:tabular-nums;color:var(--tank)}
+.h-tank b small{font-size:16px;color:var(--muted)}
+.h-note{margin-top:6px;font-size:12px;color:var(--muted)}
+.h-clim{display:flex;align-items:center;padding:12px 20px;border-radius:10px;text-align:left;border:1px solid var(--line2);
+  background:linear-gradient(180deg,var(--btn-hi),var(--btn-lo));box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 3px 0 #050506}
 .h-clim:active{transform:translateY(3px);box-shadow:none}
-.h-clim .ico{flex:none;width:52px;height:52px;color:var(--cold)}
+.h-clim .ico{flex:none;width:48px;height:48px;color:var(--led)}
 .h-clim .ico svg{width:100%;height:100%}
 .h-clim .ico.mode{color:var(--ink);margin-left:16px}
-.h-ct{min-width:0;margin:0 20px 0 18px;font:800 italic 64px/1 var(--f-disp)}
+.h-ct{min-width:0;margin:0 18px;font:700 52px/1 var(--f-disp)}
 .h-cd{flex:1;min-width:0}
 .h-cd b{display:block;font:700 14px/1 var(--f-disp);letter-spacing:.2em;color:var(--muted)}
-.h-cd em{display:block;margin:6px 0 8px;font:800 italic 18px/1.1 var(--f-disp);letter-spacing:.06em}
+.h-cd em{display:block;margin:6px 0 8px;font:700 19px/1.1 var(--f-disp);letter-spacing:.06em}
 .fbars{display:flex}
-.fbars i{width:9px;height:14px;margin-right:3px;border-radius:2px;background:#0d0d0f}
-.fbars i.on{background:var(--cold)}
+.fbars i{width:22px;height:6px;margin-right:4px;border-radius:2px;background:var(--led-off)}
+.fbars i.on{background:var(--led);box-shadow:0 0 6px var(--led-glow)}
 .chev{margin-left:12px;font-size:44px;line-height:1;color:var(--muted)}
+.h-exh{flex:.95;flex-direction:row;align-items:stretch;margin-top:12px;padding:12px 14px}
+.x-stat{flex:0 0 32%;display:flex;align-items:center;min-width:0;padding-right:14px}
+.x-stat .x-ico{flex:none;width:40px;height:40px;margin-right:12px;color:var(--ink)}
+.x-stat .x-ico svg{width:100%;height:100%}
+.x-stat b{display:block;margin:5px 0;font:700 26px/1 var(--f-disp);letter-spacing:.04em}
+.x-stat small{display:block;font-size:12px;line-height:1.3;color:var(--muted)}
+.x-btns{flex:1;display:grid;grid-template-columns:repeat(3,1fr);grid-gap:10px;gap:10px;min-width:0}
+.x-btns .ekb{min-height:0}
+.x-btns .ekb b{font-size:22px}
 @media (orientation:portrait){
   .h-tiles{flex:none;grid-template-columns:1fr 1fr}
-  .h-tile b{font-size:76px;margin:6px 0}
+  .h-tile b{font-size:68px;margin:6px 0}
   .h-low{flex:none;grid-template-columns:1fr}
-  .h-ct{font-size:44px;margin:0 12px}
+  .h-ct{font-size:40px;margin:0 12px}
   .h-clim{padding:14px}
   .h-clim .ico.mode{display:none}
+  .h-exh{flex:none;flex-direction:column}
+  .x-stat{flex:none;padding:0 0 12px}
+  .x-btns .ekb{min-height:72px}
 }
 
 /* ======================================================================
    EK-style control panels (Climate, Air Ride): textured black plastic,
    knurled knobs, push buttons with amber LEDs
    ====================================================================== */
-.ek,.ar{flex:1;min-height:0;border-radius:18px;padding:16px;border:1px solid #2c2c31;
-  background:repeating-linear-gradient(0deg,rgba(255,255,255,.012) 0,rgba(255,255,255,.012) 2px,transparent 2px,transparent 4px),linear-gradient(180deg,#1c1c20,#111114);
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.05)}
+.ek,.ar{flex:1;min-height:0;border-radius:10px;padding:14px;border:1px solid var(--line);
+  background:radial-gradient(var(--tex) 1px,transparent 1px) 0 0/3px 3px,var(--panel);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.05),0 2px 0 #000}
+.well{border-radius:8px;border:1px solid var(--well-line);background:var(--well);box-shadow:inset 0 2px 8px #000}
 .ek{display:flex;flex-direction:column}
-.ek-top{flex:1;display:grid;grid-template-columns:1fr 1.1fr 1fr;grid-gap:10px;gap:10px;align-items:center;min-height:0}
-.ek-k{display:flex;flex-direction:column;align-items:center;min-height:0}
-.ek-l{display:flex;align-items:center;justify-content:center;margin-bottom:6px;font:700 13px/1 var(--f-disp);letter-spacing:.2em;text-transform:uppercase;color:#9c9ca4}
-.knobbox{width:100%;max-width:236px;touch-action:none;cursor:pointer}
-.knobbox svg{width:100%;height:auto}
-.knob-n{fill:#6a6a72;font:700 13px var(--f-disp);text-anchor:middle}
-.knob-n.on{fill:#ffb020}
-.ek-pm{display:flex;width:100%;max-width:200px;margin-top:6px}
-.ek-pm button{flex:1;height:54px;border-radius:12px;border:1px solid #34343a;background:linear-gradient(180deg,#2a2a30,#18181c);font:300 32px/1 var(--f-body);box-shadow:0 2px 0 #050506}
-.ek-pm button+button{margin-left:8px}
+.ek-l{font:700 15px/1 var(--f-disp);letter-spacing:.18em;text-transform:uppercase;color:var(--muted)}
+/* Climate: fan and temperature panels over the vent-mode buttons. */
+.c-top{flex:1;display:grid;grid-template-columns:2fr 3fr;grid-gap:12px;gap:12px;min-height:0}
+.c-pan{display:flex;flex-direction:column;min-height:0;min-width:0}
+.c-head{display:flex;align-items:center;justify-content:space-between;height:40px;margin-bottom:8px}
+.c-fan,.c-temp{flex:1;display:flex;flex-direction:column;min-height:0;padding:14px 16px}
+.c-temp{justify-content:center}
+.f-top{display:flex;align-items:center;margin-bottom:10px}
+.f-ico{flex:none;width:46px;height:46px;margin-right:14px;color:var(--led)}
+.f-ico svg{width:100%;height:100%;filter:drop-shadow(0 0 6px var(--led-glow))}
+.f-speed{font:700 34px/1 var(--f-disp);letter-spacing:.06em}
+.f-ramp{flex:1;display:grid;grid-template-columns:repeat(4,1fr);grid-gap:6px;gap:6px;min-height:50px}
+.ramp{height:100%;background:var(--led-off)}
+.ramp.on{background:linear-gradient(var(--acc-hi),var(--acc-lo))}
+.f-lbl{display:grid;grid-template-columns:repeat(4,1fr);grid-gap:6px;gap:6px;margin-top:8px;text-align:center;font:700 13px/1 var(--f-disp);letter-spacing:.14em;color:var(--muted)}
+.t-word{font:700 30px/1 var(--f-disp);letter-spacing:.14em}
+.t-bar{position:relative;flex:1;min-height:60px;max-height:110px;margin:12px 0 10px;touch-action:none;cursor:pointer}
+.t-grad,.t-ticks{position:absolute;left:0;right:0;top:14px;bottom:14px;border-radius:10px}
+.t-grad{background:linear-gradient(90deg,var(--cold),var(--mid) 45%,#e85874 75%,var(--hot));box-shadow:0 0 18px rgba(232,88,116,.2)}
+.t-ticks{background:repeating-linear-gradient(90deg,transparent 0,transparent calc(100% / 14 - 2px),rgba(9,9,10,.55) calc(100% / 14 - 2px),rgba(9,9,10,.55) calc(100% / 14))}
+.t-mark{position:absolute;top:0;bottom:0;width:10px;margin-left:-5px;border-radius:5px;background:#fff;box-shadow:0 0 0 3px var(--well),0 0 14px rgba(255,255,255,.8);transition:left .15s}
+.t-ends{display:flex;justify-content:space-between;font:700 14px/1 var(--f-disp);letter-spacing:.16em}
+.t-ends .c{color:var(--cold)}.t-ends .h{color:var(--hot)}
+.ek-pm{display:flex;justify-content:space-between;width:100%;margin-top:10px}
+.ek-pm button{flex:0 0 96px;height:58px;border-radius:8px;border:1px solid var(--line2);background:linear-gradient(180deg,var(--btn-hi),var(--btn-lo));font:300 34px/1 var(--f-body);box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 3px 0 #050506}
 .ek-pm button:active{transform:translateY(2px);box-shadow:none}
 .ek-pm .c{color:var(--cold)}.ek-pm .h{color:var(--hot)}
-.ek-read{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:18px 10px;border-radius:14px;border:1px solid #2c2c31;background:#060607;box-shadow:inset 0 2px 10px rgba(0,0,0,.8)}
-.ek-t{font:800 italic 104px/.9 var(--f-disp);font-variant-numeric:tabular-nums}
-.ek-w{margin-top:8px;font:800 italic 20px/1 var(--f-disp);letter-spacing:.2em}
-.ek-sub{margin:10px 0;font:700 14px/1 var(--f-disp);letter-spacing:.14em;color:#c9c9c4}
-.ek-note{margin-top:8px;font:700 10px/1.3 var(--f-disp);letter-spacing:.12em;color:var(--amber);text-align:center}
+.ek-note{font:700 11px/1.3 var(--f-disp);letter-spacing:.12em;color:var(--amber);text-align:center;margin-top:8px}
 .ek-btns{display:grid;grid-template-columns:repeat(5,1fr);grid-gap:8px;gap:8px;margin-top:14px}
-.ekb{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:88px;padding:16px 4px 10px;border-radius:12px;
-  border:1px solid #34343a;background:linear-gradient(180deg,#2a2a30,#17171b);color:#e9e9e6;box-shadow:0 3px 0 #050506}
+.ekb{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:88px;padding:18px 4px 10px;border-radius:8px;
+  border:1px solid var(--line2);background:linear-gradient(180deg,var(--btn-hi),var(--btn-lo));color:var(--ink);box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 3px 0 #050506}
 .ekb:active{transform:translateY(3px);box-shadow:none}
 .ekb svg{width:40px;height:40px}
-.ekb small{margin-top:4px;font:700 10px/1 var(--f-disp);letter-spacing:.1em;color:#9c9ca4}
-.ekb b{font:800 italic 20px/1 var(--f-disp);letter-spacing:.06em}
-.ekb .led{position:absolute;top:7px;left:50%;width:18px;height:4px;margin-left:-9px;border-radius:2px;background:#3a2a10}
-.ekb.on .led{background:#ffb020;box-shadow:0 0 8px #ffb020,0 0 2px #ffd480}
+.ekb small{margin-top:5px;font:700 12px/1 var(--f-disp);letter-spacing:.1em;color:var(--muted)}
+.ekb b{font:700 20px/1 var(--f-disp);letter-spacing:.08em}
+.ekb .led{position:absolute;top:8px;left:50%;width:26px;height:5px;margin-left:-13px;border-radius:2px;background:var(--led-off);box-shadow:inset 0 1px 1px #000}
+.ekb.on .led{background:var(--led);box-shadow:0 0 8px var(--led-glow)}
+.ekb.on{border-color:var(--warn-line)}
+.ekb.mini{flex-direction:row;min-height:0;height:38px;padding:0 14px}
+.ekb.mini .led{position:static;width:16px;margin:0 8px 0 0}
+.ekb.mini b{font-size:15px}
 .ekb:disabled{opacity:.35}
 @media (orientation:portrait){
-  .ek-top{flex:none;grid-template-columns:1fr 1fr}
-  .ek-read{grid-column:1 / span 2;order:-1}
-  .ek-t{font-size:76px}
+  .c-top{flex:none;grid-template-columns:1fr}
+  .c-fan,.c-temp{flex:none;min-height:190px}
   .ekb{min-height:72px}.ekb svg{width:32px;height:32px}
 }
 
@@ -370,21 +367,49 @@ html.graphite .remote{background:linear-gradient(165deg,#1b1f24,#121418)}
 .ekb.sq b{font-size:18px}
 .ekb.wide{width:100%;min-height:52px;margin-top:8px}
 .ar-lbl{margin:12px 0 6px;text-align:center;font:700 13px/1 var(--f-disp);letter-spacing:.2em;color:#9c9ca4;text-transform:uppercase}
-.rk{flex:1;display:flex;flex-direction:column;min-height:150px;border-radius:16px;overflow:hidden;border:1px solid #34343a;box-shadow:0 3px 0 #050506}
+.rk{flex:1;display:flex;flex-direction:column;min-height:150px;border-radius:8px;overflow:hidden;border:1px solid var(--line2);box-shadow:0 3px 0 #050506}
 .rk button{flex:1;display:flex;align-items:center;justify-content:center;touch-action:none;-webkit-touch-callout:none;
-  background:linear-gradient(180deg,#2c2c32,#18181c);font:800 italic 20px/1 var(--f-disp);letter-spacing:.2em}
-.rk button+button{border-top:2px solid #050506;background:linear-gradient(180deg,#1c1c20,#121215)}
-.rk svg{width:44px;height:44px;margin-right:14px;color:var(--acc-hi)}
+  background:linear-gradient(180deg,var(--btn-hi),var(--btn-lo));font:700 24px/1 var(--f-disp);letter-spacing:.2em}
+.rk button+button{border-top:2px solid #050506}
+.rk svg{width:40px;height:40px;margin-right:14px;color:var(--led)}
 .rk button.act{background:linear-gradient(180deg,var(--acc-hi),var(--acc-lo));color:var(--acc-ink)}
 .rk button.act svg{color:var(--acc-ink)}
 .rk button:disabled{opacity:.3}
 .ar-foot{display:flex;margin-top:10px}
 .ar-foot .ekb{flex:1;min-height:56px;flex-direction:row;padding:10px 16px}
 .ar-foot .ekb small{margin:0 0 0 auto}
-.car .cl{fill:#8b8b93;font:700 15px var(--f-disp);letter-spacing:2px;text-anchor:middle}
-.car .cv{fill:var(--ink);font:800 italic 54px var(--f-disp);text-anchor:middle}
+.ar-foot .ekb .led{left:auto;right:16px;top:50%;margin:-2px 0 0}
+.ar-foot .ekb b{font-size:17px;white-space:nowrap}
+.ar-foot .ekb small{margin-right:34px}
+.ar-foot .ekb .led{right:12px}
+.ar-foot .aout{flex:0 0 34%;margin-left:8px;padding:10px;color:var(--amber);border-color:#5a4214}
+.ar-foot .aout svg{flex:none;width:20px;height:20px;margin-right:8px}
+.ar-foot .aout:disabled{opacity:.35}
+.car .cl{fill:var(--muted);font:700 15px var(--f-disp);letter-spacing:2px;text-anchor:middle}
+.car .cl.low{fill:var(--amber)}
+.car .cv{fill:var(--ink);font:700 50px var(--f-disp);text-anchor:middle}
 .car .cv.low{fill:var(--amber)}
-.car .tv{fill:var(--tank);font:800 italic 32px var(--f-disp);text-anchor:middle}
+.car .tv{fill:var(--tank);font:700 34px var(--f-disp);text-anchor:middle}
+.car .cb{fill:none;stroke:var(--line2);stroke-width:2.4}
+.car .cw{fill:var(--well);stroke:var(--well-line);stroke-width:1.5}
+.car .cw.on{stroke:var(--acc);stroke-width:3}
+.car .sg{fill:var(--led-off)}.car .sg.on{fill:var(--led)}.car .sg.w{fill:var(--amber)}
+/* Air out: a warning that must be held, then STOP while the bags vent. */
+.ao{position:fixed;z-index:70;left:0;top:0;right:0;bottom:0;display:none;align-items:center;justify-content:center;background:rgba(2,3,4,.8)}
+.ao.on{display:flex}
+.ao-card{width:560px;max-width:92%;padding:24px 26px;border-radius:10px;border:2px solid var(--amber);background:var(--panel);box-shadow:0 0 40px rgba(255,176,32,.2)}
+.ao-card h3{display:flex;align-items:center;margin:0 0 12px;font:700 30px/1 var(--f-disp);letter-spacing:.16em;color:var(--amber)}
+.ao-card h3 svg{width:36px;height:36px;margin-right:12px}
+.ao-card p{margin:0 0 10px;font-size:18px;line-height:1.4}
+.ao-card ul{margin:0 0 16px;padding-left:20px;font-size:16px;line-height:1.5;color:var(--muted)}
+.ao-acts{display:grid;grid-template-columns:1fr 1.5fr;grid-gap:12px;gap:12px}
+.ao-acts button{position:relative;height:64px;border-radius:8px;overflow:hidden;font:700 18px/1 var(--f-disp);letter-spacing:.14em;border:1px solid var(--line2);
+  background:linear-gradient(180deg,var(--btn-hi),var(--btn-lo));touch-action:none;-webkit-touch-callout:none}
+.ao-acts .ao-go{background:var(--amber);border-color:var(--amber);color:#111}
+.ao-go i{position:absolute;left:0;top:0;bottom:0;width:0;background:rgba(0,0,0,.22)}
+.ao-go span{position:relative}
+.ao-stop{display:block;width:100%;height:220px;border-radius:10px;border:0;background:var(--warn);color:#fff;font:700 54px/1 var(--f-disp);letter-spacing:.14em}
+.ao-stop small{display:block;margin-top:12px;font-size:18px;letter-spacing:.1em}
 @media (orientation:portrait){
   .ar{flex-direction:column}
   .ar-car{flex:none;height:34vh}
@@ -419,6 +444,20 @@ html.graphite .remote{background:linear-gradient(165deg,#1b1f24,#121418)}
 }
 
 @media (min-width:600px){.themes{grid-template-columns:repeat(3,1fr)}.tcard svg{height:120px}}
+/* Settings > Exhaust */
+.row .lead{flex:none;margin-right:12px}
+.row.dim .lab,.row.dim .stp{opacity:.45}
+.x-acts{display:flex;flex:none}
+.x-acts .btn{height:44px;padding:0 14px;line-height:44px;margin-left:8px}
+.x-acts .btn:disabled{opacity:.35}
+.x-radio{flex:none;font:700 13px/1 var(--f-disp);letter-spacing:.12em}
+.x-radio.ok{color:var(--green)}.x-radio.bad{color:var(--amber)}
+.x-graph svg{width:100%;max-width:520px;height:auto;margin:10px 0 4px}
+.xg-th{stroke:var(--acc);stroke-width:1.5;stroke-dasharray:4 4}
+.xg-rpm{fill:none;stroke:var(--ink);stroke-width:2.5}
+.xg-open{fill:var(--acc)}.xg-delay{fill:var(--acc-hi);opacity:.55}
+.xg-t{fill:var(--muted);font:700 12px var(--f-disp)}.xg-t.w{fill:#fff}.xg-t.acc{fill:var(--acc-hi)}
+.x-now{margin-top:6px;font-size:13px}
 
 /* Theme & screens: the three round screens; tap one to pick its page */
 .trio{display:flex;align-items:flex-end;justify-content:center;margin:12px 0 6px}
@@ -507,6 +546,8 @@ html.graphite .remote{background:linear-gradient(165deg,#1b1f24,#121418)}
 @media (orientation:landscape) and (max-height:500px){
   .tile .val{font-size:52px}.tiles.n6 .val{font-size:44px}.tiles.n8 .val{font-size:36px}
 }
+/* Upright lettering everywhere, like the factory panels. */
+*{font-style:normal!important}
 </style>
 </head>
 <body>
@@ -736,7 +777,7 @@ function row(label, hint, control, stack) {
     control
   ]);
 }
-function toggle(key, label, hint) {
+function switchEl(key, label) {
   var sw = h('button', { class: 'sw', role: 'switch', 'aria-label': label });
   sw.addEventListener('click', function () {
     if (!S.settings) return;
@@ -749,8 +790,9 @@ function toggle(key, label, hint) {
     sw.className = 'sw' + (v ? ' on' : '');
     sw.setAttribute('aria-checked', v ? 'true' : 'false');
   });
-  return row(label, hint, sw);
+  return sw;
 }
+function toggle(key, label, hint) { return row(label, hint, switchEl(key, label)); }
 function segmented(key, label, items, hint, wide) {
   var box = h('div', { class: 'seg' + (wide ? ' wide' : '') });
   var buttons = items.map(function (text, i) {
@@ -792,9 +834,8 @@ function stepper(key, label, o, hint) {
   }
   function nudge(d) {
     if (!S.settings) return;
-    var stepRaw = Math.round(o.step * scale);
-    var next = Math.round(raw() / stepRaw) * stepRaw + d * stepRaw;
-    next = clamp(next, Math.round(o.min * scale), Math.round(o.max * scale));
+    var shown = (Math.round(raw() / scale / o.step) + d) * o.step;
+    var next = Math.round(clamp(shown, o.min, o.max) * scale);
     show(next);
     queueSave(key, next);
   }
@@ -885,6 +926,8 @@ var I = {
   down: '<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 18l14 14 14-14"/><path d="M10 8l14 14 14-14" opacity=".35"/></svg>',
   fan: '<svg viewBox="0 0 48 48" fill="currentColor"><circle cx="24" cy="24" r="4"/><path d="M24 20c-2-8 1-15 7-15 5 0 6 6 0 10-2 1-4 3-7 5zM28 24c8-2 15 1 15 7 0 5-6 6-10 0-1-2-3-4-5-7zM24 28c2 8-1 15-7 15-5 0-6-6 0-10 2-1 4-3 7-5zM20 24c-8 2-15-1-15-7 0-5 6-6 10 0 1 2 3 4 5 7z"/></svg>'
 };
+I.valveClosed = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M5.6 16.4L18.4 7.6" stroke-width="2.6"/></svg>';
+I.valveOpen = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M4.5 12h15" stroke-width="2.6"/><path d="M15 8.5l3 3.5-3 3.5"/></svg>';
 var MODE_ICONS = (function () {
   var person = '<circle cx="31" cy="11" r="4"/><path d="M29 17l-4 13h11l3 12"/>';
   var face = '<path d="M3 16h17M16 12l4 4-4 4"/>';
@@ -950,16 +993,18 @@ function themePick(key) {
   }
   bind(paint);
   return h('div', { class: 'row stack' }, [h('div', { class: 'lab' }, [h('b', { text: 'Dashboard theme' }),
-    h('small', { text: 'Applies to every MackoDash display and this control surface' })]), h('div', { class: 'themes' }, cards)]);
+    h('small', { text: 'Applies to every MackoDash display' })]), h('div', { class: 'themes' }, cards)]);
 }
-function applyTheme(t) {
-  var graphite = t === 1;
-  document.documentElement.className = graphite ? 'graphite' : '';
+// The app's colours (appearance.appColors): 0 red, 1 silver.
+function applyColors(c) {
+  document.documentElement.className = c === 1 ? 'silver' : '';
   var meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute('content', graphite ? '#090a0c' : '#070708');
+  if (meta) meta.setAttribute('content', c === 1 ? '#1a1b1d' : '#0d0d0f');
 }
 
 function buildDisplay(p) {
+  p.appendChild(section('This app', card(null, [segmented('appearance.appColors', 'App colours', ['Red', 'Silver'],
+    'Red lights on black, or lighter silver panels')])));
   var screens = ['Center', 'Left', 'Right'];
   p.appendChild(section('Display levels', h('div', { class: 'grid c3 bright' }, screens.map(function (name, i) {
     var key = 'appearance.brightness.' + i;
@@ -1327,8 +1372,8 @@ function airStatus() {
   var a = S.air;
   return airArmed() ? ['ARMED', 'live'] : !a ? ['NO CONNECTION', 'bad'] : !a.rightOnline ? ['RIGHT DISPLAY OFFLINE', 'bad'] : ['AIR OFFLINE', 'bad'];
 }
-function tempColor(t) { return t < 5 ? 'var(--cold)' : t > 9 ? 'var(--hot)' : 'var(--mid)'; }
-function tempWord(t) { return t < 5 ? 'COLD' : t > 9 ? 'HOT' : 'MIXED'; }
+function tempColor(t) { return t < 4 ? 'var(--cold)' : t < 7 ? '#8fb4ff' : t === 7 ? 'var(--mid)' : t < 11 ? '#e85874' : 'var(--hot)'; }
+function tempWord(t) { return t < 4 ? 'COLD' : t < 7 ? 'COOL' : t === 7 ? 'MIXED' : t < 11 ? 'WARM' : 'HOT'; }
 var CLIMATE_STATUS = { checking: ['CHECKING', '', ''], preview: ['PREVIEW', '', 'PREVIEW · NOT APPLIED TO THE CAR'],
                        offline: ['HVAC OFFLINE', 'bad', 'NOT APPLIED · HVAC OFFLINE'], live: ['LIVE', 'live', ''] };
 function fanBars() { var bars = []; for (var i = 0; i < FAN_MAX; i++) bars.push(h('i')); return bars; }
@@ -1357,10 +1402,76 @@ function buildHome(p) {
   var clim = h('button', { class: 'h-clim', 'aria-label': 'Open climate' }, [h('span', { class: 'ico', html: I.fan }), H.ct,
     h('span', { class: 'h-cd' }, [h('b', { text: 'CLIMATE' }), H.cd, h('span', { class: 'fbars' }, H.bars)]), H.mode, h('span', { class: 'chev', text: '›' })]);
   clim.addEventListener('click', function () { go('climate'); });
+  H.exh = buildHomeExhaust();
   p.appendChild(h('div', { class: 'home' }, [h('div', { class: 'h-head' }, [h('span', { text: 'Air Ride · psi' }), H.airStat]),
-    tiles, h('div', { class: 'h-low' }, [tank, clim])]));
+    tiles, h('div', { class: 'h-low' }, [tank, clim]), H.exh]));
   renderHomeAir();
   renderClimate();
+  renderExhaust();
+}
+
+// ======================================================================
+// Exhaust cutout: Open, Dynamic and Closed on Home (exhaust.mode); the P4
+// drives the valve through the remote codes the climate node learned.
+//   GET  /api/exhaust  {"online","radio","learned":[3],"learning":-1|n,
+//                       "learnResult","valve":true|false|null,"match",...}
+//   POST /api/exhaust  {"action":"learn"|"cancel"|"test","button":n}
+// ======================================================================
+var EXH_MODES = ['CLOSED', 'OPEN', 'DYNAMIC'];
+var EX = { state: null, fails: 0, timer: null, lastLearn: -1 };
+function buildHomeExhaust() {
+  H.exIcon = h('span', { class: 'x-ico' });
+  H.exState = h('b', { text: 'VALVE --' });
+  H.exNote = h('small');
+  H.exBtns = [1, 2, 0].map(function (m) {
+    var b = h('button', { class: 'ekb', html: '<i class="led"></i>' }, h('b', { text: EXH_MODES[m] }));
+    b.addEventListener('click', function () {
+      if (!S.settings) return;
+      queueSave('exhaust.mode', m);
+      renderExhaust();
+    });
+    b.mode = m;
+    return b;
+  });
+  return h('div', { class: 'h-exh' }, [
+    h('div', { class: 'x-stat' }, [H.exIcon, h('div', null, [h('span', { text: 'Exhaust' }), H.exState, H.exNote])]),
+    h('div', { class: 'x-btns' }, H.exBtns)]);
+}
+function exRuleText(x) {
+  var parts = [];
+  if (x.rpmRule) parts.push(Number(x.rpm).toLocaleString() + ' rpm');
+  if (x.boostRule) parts.push(pressOut(x.boostTenthsKpa / 10).toFixed(1) + ' ' + pressUnit());
+  if (x.throttleRule) parts.push(x.throttlePercent + '% throttle');
+  if (x.speedRule) parts.push(Math.round(speedOut(x.speedKph)) + ' ' + speedUnit());
+  if (!parts.length) return 'No dynamic rules on · Settings › Exhaust';
+  return 'Opens above ' + parts.join(x.matchAll ? ' and ' : ' or ') + ' · closes ' + (x.closeDelayTenths / 10) + ' s after';
+}
+function renderExhaust() {
+  if (!H.exh) return;
+  var x = S.settings && S.settings.exhaust, st = EX.state;
+  H.exh.style.display = x && !x.enabled ? 'none' : '';
+  if (!x) return;
+  H.exBtns.forEach(function (b) { b.className = 'ekb' + (b.mode === x.mode ? ' on' : ''); });
+  var known = !!st && st.valve !== null && st.valve !== undefined, open = known && st.valve;
+  H.exState.textContent = known ? (open ? 'VALVE OPEN' : 'VALVE CLOSED') : 'VALVE --';
+  H.exIcon.innerHTML = open ? I.valveOpen : I.valveClosed;
+  H.exNote.textContent = !st ? 'Exhaust radio: checking'
+    : !st.online ? 'Climate node offline'
+    : !st.radio ? 'No exhaust radio on the climate node'
+    : !(st.learned[0] && st.learned[1]) ? 'Learn Open and Close in Settings › Exhaust'
+    : x.mode === 2 ? exRuleText(x) : x.mode === 1 ? 'Held open' : 'Held closed';
+}
+// 1 Hz on Home and on Settings › Exhaust; nothing elsewhere.
+function exLoop() {
+  clearTimeout(EX.timer);
+  if (S.page !== 'home' && !(S.page === 'settings' && curSub === 'exhaust')) return;
+  request('GET', '/api/exhaust', null, 1500).then(function (r) {
+    if (r.ok && r.json) { EX.state = r.json; EX.fails = 0; }
+    else if (r.unavailable || ++EX.fails >= 3) EX.state = null;
+    renderExhaust();
+    renderExhaustSettings();
+    EX.timer = setTimeout(exLoop, 1000);
+  });
 }
 function renderHomeAir() {
   if (!H.tiles) return;
@@ -1381,56 +1492,32 @@ function renderHomeAir() {
 }
 
 // ======================================================================
-// Climate: an EK-style panel. Fan knob, a readout, temperature knob, then
-// the vent-mode buttons. Knobs turn by tap or drag, or step with − and +.
+// Climate: the fan as a ramp of speeds, the temperature as a cold-to-hot
+// bar, then the vent-mode buttons. Tap a speed or a spot on the bar, or step
+// with − and +.
 // ======================================================================
-var KNOB_DEFS = '<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>' +
-  '<linearGradient id="kt" x1="0" x2="1"><stop offset="0" class="s-cold"/><stop offset=".5" class="s-mid"/><stop offset="1" class="s-hot"/></linearGradient>' +
-  '<radialGradient id="kb" cx=".5" cy=".3" r=".8"><stop offset="0" stop-color="#4a4a52"/><stop offset="1" stop-color="#1a1a1e"/></radialGradient>' +
-  '<radialGradient id="kc" cx=".45" cy=".3" r=".9"><stop offset="0" stop-color="#3c3c44"/><stop offset=".7" stop-color="#202024"/><stop offset="1" stop-color="#151518"/></radialGradient></defs></svg>';
-function knobSvg(kind, value, max) {
-  var a = -135 + value * 270 / max, o = '<svg viewBox="0 0 240 240" role="img" aria-label="' + kind + ' ' + value + '">', k, p, q;
-  if (kind === 'temp') {
-    o += '<path d="' + arc(120, 120, 106, -135, 135) + '" stroke="url(#kt)" stroke-width="9" fill="none" stroke-linecap="round"/>';
-    for (k = 0; k <= max; k++) {
-      p = polar(120, 120, 94, -135 + k * 270 / max); q = polar(120, 120, k % 7 ? 90 : 86, -135 + k * 270 / max);
-      o += '<line x1="' + p[0].toFixed(1) + '" y1="' + p[1].toFixed(1) + '" x2="' + q[0].toFixed(1) + '" y2="' + q[1].toFixed(1) + '" stroke="#8b8b93" stroke-width="2"/>';
-    }
-  } else {
-    for (k = 0; k <= max; k++) {
-      p = polar(120, 120, 100, -135 + k * 270 / max);
-      o += '<text x="' + p[0].toFixed(1) + '" y="' + (p[1] + 5).toFixed(1) + '" class="knob-n' + (k === value ? ' on' : '') + '">' + (k ? k : 'OFF') + '</text>';
-    }
-  }
-  o += '<circle cx="120" cy="120" r="76" fill="#050506"/><circle cx="120" cy="120" r="72" fill="url(#kb)"/>';
-  for (k = 0; k < 60; k++) {
-    p = polar(120, 120, 72, k * 6); q = polar(120, 120, 66, k * 6);
-    o += '<line x1="' + p[0].toFixed(1) + '" y1="' + p[1].toFixed(1) + '" x2="' + q[0].toFixed(1) + '" y2="' + q[1].toFixed(1) + '" stroke="#0c0c0e" stroke-width="2"/>';
-  }
-  p = polar(120, 120, 22, a); q = polar(120, 120, 60, a);
-  return o + '<circle cx="120" cy="120" r="58" fill="url(#kc)"/><line x1="' + p[0].toFixed(1) + '" y1="' + p[1].toFixed(1) + '" x2="' + q[0].toFixed(1) + '" y2="' + q[1].toFixed(1) +
-    '" stroke="#f4f4f2" stroke-width="7" stroke-linecap="round"/></svg>';
+// The ramp's steps rise from 12% to full height across the speeds.
+function rampClip(n) {
+  var y0 = 100 - (12 + (n - 1) * 88 / FAN_MAX), y1 = 100 - (12 + n * 88 / FAN_MAX);
+  var poly = 'polygon(0 100%,0 ' + y0 + '%,100% ' + y1 + '%,100% 100%)';
+  return '-webkit-clip-path:' + poly + ';clip-path:' + poly;
 }
-// Tap or drag anywhere on a knob to turn it there; the gap at the bottom
-// snaps to the nearer end.
-function knobInput(box, max, set) {
+// Tap or drag along the bar to set the temperature there.
+function barInput(bar, max, set) {
   function at(e) {
-    var pt = e.touches ? e.touches[0] : e, r = box.getBoundingClientRect();
-    var x = pt.clientX - r.left - r.width / 2, y = pt.clientY - r.top - r.height / 2;
-    var a = Math.atan2(x, -y) * 180 / Math.PI;
-    if (a > 135 || a < -135) a = a > 0 ? 135 : -135;
-    set((a + 135) / 270 * max);
+    var pt = e.touches ? e.touches[0] : e, r = bar.getBoundingClientRect();
+    set(clamp((pt.clientX - r.left) / r.width, 0, 1) * max);
   }
   var dragging = false;
   function down(e) { dragging = true; if (e.cancelable) e.preventDefault(); at(e); }
   function move(e) { if (dragging) { if (e.cancelable) e.preventDefault(); at(e); } }
   function up() { dragging = false; }
   if (HAS_POINTER) {
-    box.addEventListener('pointerdown', function (e) { try { box.setPointerCapture(e.pointerId); } catch (err) {} down(e); });
-    box.addEventListener('pointermove', move); box.addEventListener('pointerup', up); box.addEventListener('pointercancel', up);
+    bar.addEventListener('pointerdown', function (e) { try { bar.setPointerCapture(e.pointerId); } catch (err) {} down(e); });
+    bar.addEventListener('pointermove', move); bar.addEventListener('pointerup', up); bar.addEventListener('pointercancel', up);
   } else {
-    box.addEventListener('touchstart', down, { passive: false }); box.addEventListener('touchmove', move, { passive: false });
-    box.addEventListener('touchend', up); box.addEventListener('mousedown', down);
+    bar.addEventListener('touchstart', down, { passive: false }); bar.addEventListener('touchmove', move, { passive: false });
+    bar.addEventListener('touchend', up); bar.addEventListener('mousedown', down);
     window.addEventListener('mousemove', move); window.addEventListener('mouseup', up);
   }
 }
@@ -1440,29 +1527,47 @@ function setMode(i) {
 }
 var CE = {};
 function buildClimatePage(p) {
-  CE.fan = h('div', { class: 'knobbox' });
-  CE.temp = h('div', { class: 'knobbox' });
-  knobInput(CE.fan, FAN_MAX, setFan);
-  knobInput(CE.temp, TEMP_MAX, setTemp);
+  CE.off = h('button', { class: 'ekb mini', html: '<i class="led"></i>' }, h('b', { text: 'OFF' }));
+  CE.off.addEventListener('click', function () { setFan(0); });
+  CE.speed = h('b', { class: 'f-speed' });
+  CE.ramp = [];
+  var labels = [];
+  for (var n = 1; n <= FAN_MAX; n++) {
+    (function (speed) {
+      var b = h('button', { class: 'ramp', 'aria-label': 'Fan speed ' + speed, style: rampClip(speed) });
+      b.addEventListener('click', function () { setFan(speed); });
+      CE.ramp.push(b);
+    }(n));
+    labels.push(h('span', { text: n === 1 ? 'LOW' : n === FAN_MAX ? 'HIGH' : n }));
+  }
   var slower = h('button', { 'aria-label': 'Fan slower', text: '−' }), faster = h('button', { 'aria-label': 'Fan faster', text: '+' });
   var colder = h('button', { class: 'c', 'aria-label': 'Colder', text: '−' }), warmer = h('button', { class: 'h', 'aria-label': 'Warmer', text: '+' });
   repeatPress(slower, function () { setFan(C.fan - 1); });
   repeatPress(faster, function () { setFan(C.fan + 1); });
   repeatPress(colder, function () { setTemp(C.temp - 1); });
   repeatPress(warmer, function () { setTemp(C.temp + 1); });
-  CE.t = h('div', { class: 'ek-t' }); CE.w = h('div', { class: 'ek-w' }); CE.sub = h('div', { class: 'ek-sub' });
+  CE.word = h('b', { class: 't-word' });
+  CE.mark = h('i', { class: 't-mark' });
+  CE.bar = h('div', { class: 't-bar', role: 'slider', 'aria-label': 'Temperature' }, [h('i', { class: 't-grad' }), h('i', { class: 't-ticks' }), CE.mark]);
+  barInput(CE.bar, TEMP_MAX, setTemp);
   CE.stat = h('span', { class: 'pill' }); CE.note = h('div', { class: 'ek-note' });
   CE.modes = MODES.map(function (name, i) {
     var b = h('button', { class: 'ekb', html: '<i class="led"></i>' + MODE_ICONS[i] }, h('small', { text: name }));
     b.addEventListener('click', function () { setMode(i); });
     return b;
   });
-  p.innerHTML = KNOB_DEFS;
   p.appendChild(h('div', { class: 'ek' }, [
-    h('div', { class: 'ek-top' }, [
-      h('div', { class: 'ek-k' }, [h('div', { class: 'ek-l', text: 'Fan' }), CE.fan, h('div', { class: 'ek-pm' }, [slower, faster])]),
-      h('div', { class: 'ek-read' }, [CE.t, CE.w, CE.sub, CE.stat, CE.note]),
-      h('div', { class: 'ek-k' }, [h('div', { class: 'ek-l', text: 'Temperature' }), CE.temp, h('div', { class: 'ek-pm' }, [colder, warmer])])
+    h('div', { class: 'c-top' }, [
+      h('div', { class: 'c-pan' }, [
+        h('div', { class: 'c-head' }, [h('span', { class: 'ek-l', text: 'Fan' }), CE.off]),
+        h('div', { class: 'well c-fan' }, [h('div', { class: 'f-top' }, [h('span', { class: 'f-ico', html: I.fan }), CE.speed]),
+          h('div', { class: 'f-ramp' }, CE.ramp), h('div', { class: 'f-lbl' }, labels)]),
+        h('div', { class: 'ek-pm' }, [slower, faster])]),
+      h('div', { class: 'c-pan' }, [
+        h('div', { class: 'c-head' }, [h('span', { class: 'ek-l', text: 'Temperature' }), CE.stat]),
+        h('div', { class: 'well c-temp' }, [CE.word, CE.bar,
+          h('div', { class: 't-ends' }, [h('span', { class: 'c', text: 'COLD' }), h('span', { class: 'h', text: 'HOT' })]), CE.note]),
+        h('div', { class: 'ek-pm' }, [colder, warmer])])
     ]),
     h('div', { class: 'ek-btns' }, CE.modes)
   ]));
@@ -1471,13 +1576,13 @@ function buildClimatePage(p) {
 function renderClimate() {
   var st = CLIMATE_STATUS[C.status] || CLIMATE_STATUS.checking;
   var detail = (C.fan ? 'FAN ' + C.fan : 'FAN OFF') + ' · ' + MODES[C.mode];
-  if (CE.fan) {
-    CE.fan.innerHTML = knobSvg('fan', C.fan, FAN_MAX);
-    CE.temp.innerHTML = knobSvg('temp', C.temp, TEMP_MAX);
-    CE.t.textContent = C.temp;
-    CE.t.style.color = CE.w.style.color = tempColor(C.temp);
-    CE.w.textContent = tempWord(C.temp);
-    CE.sub.textContent = detail;
+  if (CE.ramp) {
+    CE.speed.textContent = C.fan ? 'SPEED ' + C.fan : 'FAN OFF';
+    CE.ramp.forEach(function (b, i) { b.className = 'ramp' + (i < C.fan ? ' on' : ''); });
+    CE.off.className = 'ekb mini' + (C.fan === 0 ? ' on' : '');
+    CE.mark.style.left = (C.temp / TEMP_MAX * 100) + '%';
+    CE.word.textContent = tempWord(C.temp);
+    CE.word.style.color = tempColor(C.temp);
     CE.stat.textContent = st[0]; CE.stat.className = 'pill ' + st[1];
     CE.note.textContent = st[2];
     CE.modes.forEach(function (b, i) { b.className = 'ekb' + (i === C.mode ? ' on' : ''); });
@@ -1497,25 +1602,31 @@ function renderClimate() {
 // ======================================================================
 function carSvg() {
   var valid = airValid();
+  // Ten lit segments across a readout, amber when the bag is low.
+  function segs(x, y, v, full, count, low) {
+    var lit = v == null ? 0 : Math.round(clamp(v / full, 0, 1) * count), o = '';
+    for (var k = 0; k < count; k++) {
+      o += '<rect x="' + (x + k * 10) + '" y="' + y + '" width="8" height="8" rx="1" class="sg' + (k < lit ? (low ? ' w' : ' on') : '') + '"/>';
+    }
+    return o;
+  }
   function corner(id, x, y) {
-    var on = covers(airTarget, id), v = valid ? Number(S.air[CORNER_KEYS[id]]) : null;
-    return '<g data-corner="' + id + '" style="cursor:pointer"><rect x="' + x + '" y="' + y + '" width="128" height="104" rx="14" fill="#0d0d0f" stroke="' +
-      (on ? 'var(--acc)' : '#34343a') + '" stroke-width="' + (on ? 3 : 1.5) + '"/>' +
-      '<text x="' + (x + 64) + '" y="' + (y + 24) + '" class="cl">' + CORNER_LABELS[id] + '</text>' +
-      '<text x="' + (x + 64) + '" y="' + (y + 78) + '" class="cv' + (v != null && v < 40 ? ' low' : '') + '">' + (v == null ? '--' : v) + '</text>' +
-      '<rect x="' + (x + 18) + '" y="' + (y + 88) + '" width="92" height="5" rx="2.5" fill="#232328"/>' +
-      '<rect x="' + (x + 18) + '" y="' + (y + 88) + '" width="' + (v == null ? 0 : clamp(v / 150, 0, 1) * 92).toFixed(0) + '" height="5" rx="2.5" fill="' +
-      (on ? 'var(--acc)' : '#6a6a72') + '"/></g>';
+    var on = covers(airTarget, id), v = valid ? Number(S.air[CORNER_KEYS[id]]) : null, low = v != null && v < 40;
+    return '<g data-corner="' + id + '" style="cursor:pointer"><rect x="' + x + '" y="' + y + '" width="128" height="104" rx="8" class="cw' + (on ? ' on' : '') + '"/>' +
+      '<text x="' + (x + 64) + '" y="' + (y + 22) + '" class="cl' + (low ? ' low' : '') + '">' + CORNER_LABELS[id] + (low ? ' · LOW' : '') + '</text>' +
+      '<text x="' + (x + 64) + '" y="' + (y + 74) + '" class="cv' + (low ? ' low' : '') + '">' + (v == null ? '--' : v) + '</text>' +
+      segs(x + 15, y + 86, v, 150, 10, low) + '</g>';
   }
   return '<svg class="car" viewBox="0 0 420 380" aria-label="Air pressures, psi">' +
     '<rect x="136" y="62" width="22" height="64" rx="7" fill="#050506"/><rect x="262" y="62" width="22" height="64" rx="7" fill="#050506"/>' +
     '<rect x="136" y="252" width="22" height="64" rx="7" fill="#050506"/><rect x="262" y="252" width="22" height="64" rx="7" fill="#050506"/>' +
-    '<path d="M180 22Q210 14 240 22Q276 32 277 84L278 300Q278 350 240 358Q210 364 180 358Q142 350 142 300L143 84Q144 32 180 22Z" fill="#141417" stroke="#4a4a52" stroke-width="2"/>' +
-    '<path d="M164 116Q210 98 256 116L250 150Q210 140 170 150Z" fill="#0b0b0d" stroke="#3a3a40"/>' +
-    '<path d="M170 272Q210 280 250 272L256 300Q210 314 164 300Z" fill="#0b0b0d" stroke="#3a3a40"/>' +
+    '<path d="M180 22Q210 14 240 22Q276 32 277 84L278 300Q278 350 240 358Q210 364 180 358Q142 350 142 300L143 84Q144 32 180 22Z" class="cb"/>' +
+    '<path d="M164 116Q210 98 256 116L250 150Q210 140 170 150Z" class="cb"/>' +
+    '<path d="M170 272Q210 280 250 272L256 300Q210 314 164 300Z" class="cb"/>' +
     corner('front_left', 4, 40) + corner('front_right', 288, 40) + corner('rear_left', 4, 236) + corner('rear_right', 288, 236) +
-    '<rect x="166" y="160" width="88" height="80" rx="40" fill="#0d0d0f" stroke="var(--acc)" stroke-width="2"/>' +
-    '<text x="210" y="204" class="tv">' + (valid ? S.air.tankPsi : '--') + '</text><text x="210" y="224" class="cl">TANK</text></svg>';
+    '<rect x="160" y="154" width="100" height="92" rx="8" class="cw"/>' +
+    '<text x="210" y="174" class="cl">TANK</text><text x="210" y="214" class="tv">' + (valid ? S.air.tankPsi : '--') + '</text>' +
+    segs(171, 226, valid ? S.air.tankPsi : null, 200, 8, false) + '</svg>';
 }
 var AE = {};
 function buildAirPage(p) {
@@ -1543,6 +1654,8 @@ function buildAirPage(p) {
       if (!r.ok) toast(r.status === 503 ? 'Air Ride not armed' : 'Compressor command failed', true);
     });
   });
+  AE.out = h('button', { class: 'ekb aout', html: I.warnings }, h('b', { text: 'AIR OUT' }));
+  AE.out.addEventListener('click', airOutOpen);
   AE.stat = h('span', { class: 'pill' });
   airEls.sel.push(function (t) {
     AE.car.innerHTML = carSvg();
@@ -1554,7 +1667,7 @@ function buildAirPage(p) {
     target('all', 'ALL FOUR', ' wide'),
     AE.label,
     h('div', { class: 'rk' }, [AE.raise, AE.lower]),
-    h('div', { class: 'ar-foot' }, [AE.comp])
+    h('div', { class: 'ar-foot' }, [AE.comp, AE.out])
   ])]));
   selectAir('all');
   renderAir();
@@ -1564,12 +1677,67 @@ function renderAir() {
   if (!AE.car) return;
   var a = S.air, armed = airArmed();
   AE.car.innerHTML = carSvg();
-  AE.raise.disabled = AE.lower.disabled = !armed;
+  AE.raise.disabled = AE.lower.disabled = AE.out.disabled = !armed;
   // The controller doesn't report the compressor: this is the last command sent.
   AE.comp.disabled = !armed;
   AE.comp.className = 'ekb' + (armed && a.compressorValid && a.compressorOn ? ' on' : '');
   AE.compState.textContent = !armed ? airStatus()[0] : !a.compressorValid ? 'TAP TO TURN ON' : a.compressorOn ? 'ON' : 'OFF';
   if (!armed) holdStop();
+}
+// Air out: a warning held for two seconds, then STOP while the bags vent.
+// The P4 refuses it while the car moves and the right display closes the
+// valves itself after AIR_OUT_SECONDS.
+var AIR_OUT_SECONDS = 8, AO = { el: null, tick: null };
+function airOutClose() {
+  clearInterval(AO.tick);
+  if (AO.el) { AO.el.className = 'ao'; AO.el.replaceChildren(); }
+}
+function airOutOpen() {
+  if (!airArmed()) return;
+  holdStop();
+  if (!AO.el) { AO.el = h('div', { class: 'ao' }); document.body.appendChild(AO.el); }
+  var fill = h('i'), arm = h('button', { class: 'ao-go' }, [fill, h('span', { text: 'HOLD 2 S TO AIR OUT' })]);
+  var cancel = h('button', { text: 'CANCEL' });
+  cancel.addEventListener('click', airOutClose);
+  var t0 = 0, frame = null;
+  function tick() {
+    var done = Math.min(1, (Date.now() - t0) / 2000);
+    fill.style.width = done * 100 + '%';
+    if (done >= 1) { frame = null; airOutFire(); } else frame = requestAnimationFrame(tick);
+  }
+  onPress(arm, function () { t0 = Date.now(); frame = requestAnimationFrame(tick); },
+    function () { if (frame) { cancelAnimationFrame(frame); frame = null; fill.style.width = '0'; } });
+  AO.el.replaceChildren(h('div', { class: 'ao-card', role: 'dialog', 'aria-label': 'Air out warning' }, [
+    h('h3', { html: I.warnings }, document.createTextNode('AIR OUT')),
+    h('p', { text: 'All four bags vent for ' + AIR_OUT_SECONDS + ' seconds and the car drops onto the bump stops.' }),
+    h('ul', null, ['Car stopped (it only works at 0 mph)', 'Nobody under or beside the car',
+      'Wheels straight, nothing under the tires or fenders'].map(function (t) { return h('li', { text: t }); })),
+    h('div', { class: 'ao-acts' }, [cancel, arm])]));
+  AO.el.className = 'ao on';
+}
+function airOutFire() {
+  airSend('air_out', 1500).then(function (r) {
+    if (!r.ok) {
+      airOutClose();
+      toast(r.status === 409 ? 'Car is moving — air out blocked' : r.status === 400 ? 'Air out needs the new right display firmware'
+          : 'Air Ride not armed', true);
+      return;
+    }
+    var left = AIR_OUT_SECONDS, count = h('small');
+    var stop = h('button', { class: 'ao-stop' }, [document.createTextNode('STOP'), count]);
+    function show() { count.textContent = 'VENTING · ' + left + ' S'; }
+    stop.addEventListener('click', function () {
+      airSend('release', 1200);
+      setTimeout(function () { airSend('release', 1200); }, 160);
+      airOutClose();
+      toast('Valves closed');
+    });
+    show();
+    AO.el.replaceChildren(h('div', { class: 'ao-card' }, [stop]));
+    AO.tick = setInterval(function () {
+      if (--left <= 0) { airOutClose(); toast('Air out finished'); } else show();
+    }, 1000);
+  });
 }
 // 2 Hz on Home and Air Ride, slow heartbeat elsewhere; one request at a time.
 function airLoop() {
@@ -1815,7 +1983,7 @@ var SUB_ICON = {
   theme: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="5" cy="12" r="3"/><circle cx="12" cy="12" r="4"/><circle cx="19" cy="12" r="3"/></svg>',
   display: I.display, engine: I.engine, warnings: I.warnings,
   popups: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M7 13h6"/></svg>',
-  airset: I.air, system: I.system
+  airset: I.air, exhaust: I.valveOpen, system: I.system
 };
 var SUBS = [
   ['theme', 'Theme & screens', 'Dash theme and what each screen shows', buildTheme],
@@ -1824,9 +1992,10 @@ var SUBS = [
   ['warnings', 'Warnings', 'Caution and critical limits', buildWarnings],
   ['popups', 'Dash pop-ups', 'What the center shows when you change things', buildPopups],
   ['airset', 'Air Ride setup', 'Compressor and presets', buildAirSetup],
+  ['exhaust', 'Exhaust', 'Valve at startup, dynamic rules, remote buttons', buildExhaust],
   ['system', 'Vehicle & system', 'Odometer, CAN source, logging, updates, reset', function (p) { buildOdometer(p); buildSystem(p); }]
 ];
-var subEls = {}, subBtns = {}, setEl = null;
+var subEls = {}, subBtns = {}, setEl = null, curSub = null;
 function buildSettings(p) {
   var menu = h('div', { class: 'menu' }), subs = h('div', { class: 'subs' });
   SUBS.forEach(function (sb) {
@@ -1851,7 +2020,86 @@ function openSub(id, fromMenu) {
     subBtns[k].className = k === id ? 'on' : '';
   });
   store('mdSub', id);
+  curSub = id;
   if (fromMenu) { setEl.className = 'set detail'; window.scrollTo(0, 0); }
+  exLoop();
+}
+
+// A rule's switch in front of its threshold stepper.
+function ruleRow(ruleKey, valueKey, label, o) {
+  var r = stepper(valueKey, label, o);
+  r.insertBefore(h('span', { class: 'lead' }, switchEl(ruleKey, label + ' rule')), r.firstChild);
+  bind(function () { r.className = 'row' + (S.settings && getPath(S.settings, ruleKey) ? '' : ' dim'); });
+  return r;
+}
+var X_GRAPH = '<svg viewBox="0 0 470 120" role="img" aria-label="The valve opens when the rule is met and closes the set time after it stops">' +
+  '<line x1="0" y1="34" x2="470" y2="34" class="xg-th"/><text x="466" y="26" text-anchor="end" class="xg-t acc">RULE</text>' +
+  '<path d="M0 78C60 76 90 70 120 40S170 10 200 16S250 30 270 52S330 80 470 82" class="xg-rpm"/>' +
+  '<rect x="128" y="96" width="232" height="16" rx="3" class="xg-open"/><rect x="272" y="96" width="88" height="16" rx="3" class="xg-delay"/>' +
+  '<text x="134" y="108" class="xg-t w">OPEN</text><text x="316" y="108" text-anchor="middle" class="xg-t w">CLOSE AFTER</text>' +
+  '<text x="2" y="108" class="xg-t">CLOSED</text><text x="368" y="108" class="xg-t">CLOSED</text></svg>';
+var EX_BUTTONS = ['Open', 'Close', 'Button 3'];
+var EXS = null;
+function exCommand(action, button) {
+  if (action === 'learn') EX.lastLearn = button;
+  request('POST', '/api/exhaust', { action: action, button: button }, 2000).then(function (r) {
+    if (!r.ok) toast(r.status === 503 ? 'Exhaust radio offline' : 'Exhaust command failed', true);
+    else if (action === 'learn') toast('Hold the remote button now');
+    exLoop();
+  });
+}
+function buildExhaust(p) {
+  EXS = { radio: h('b', { class: 'x-radio', text: 'CHECKING' }), now: h('div', { class: 'sub x-now' }) };
+  EXS.rows = EX_BUTTONS.map(function (name, i) {
+    var sub = h('small'), learn = h('button', { class: 'btn', text: 'LEARN' }), test = h('button', { class: 'btn', text: 'TEST' });
+    learn.addEventListener('click', function () { exCommand(EX.state && EX.state.learning === i ? 'cancel' : 'learn', i); });
+    test.addEventListener('click', function () { exCommand('test', i); });
+    var el = h('div', { class: 'row' }, [h('div', { class: 'lab' }, [h('b', { text: name }), sub]), h('div', { class: 'x-acts' }, [learn, test])]);
+    return { el: el, sub: sub, learn: learn, test: test };
+  });
+  p.appendChild(h('div', { class: 'grid' }, [
+      card('Exhaust control', [
+        toggle('exhaust.enabled', 'Enabled', 'Shows Open, Dynamic and Closed on Home'),
+        segmented('exhaust.startupMode', 'At startup', ['Closed', 'Open', 'Dynamic', 'Last'], 'What the valve does when the dash starts', true),
+        row('Remote radio', 'CC1101 on the climate node', EXS.radio)]),
+    card('Dynamic mode', [
+      boolSeg('exhaust.matchAll', 'Open when', 'Any rule', 'All rules'),
+      ruleRow('exhaust.rpmRule', 'exhaust.rpm', 'RPM above', { min: 1000, max: 9500, step: 250 }),
+      ruleRow('exhaust.boostRule', 'exhaust.boostTenthsKpa', 'Boost above', { min: -14, max: 36, step: 0.5, scale: 68.9476, dec: 1, suffix: ' psi' }),
+      ruleRow('exhaust.throttleRule', 'exhaust.throttlePercent', 'Throttle above', { min: 0, max: 100, step: 5, suffix: '%' }),
+      ruleRow('exhaust.speedRule', 'exhaust.speedKph', 'Speed above', { min: 0, max: 150, step: 5, scale: 1.609344, suffix: ' mph' }),
+      stepper('exhaust.closeDelayTenths', 'Close after', { min: 0, max: 20, step: 0.5, scale: 10, dec: 1, suffix: ' s' },
+        'Time outside every rule before it shuts'),
+      h('div', { class: 'x-graph', html: X_GRAPH }), EXS.now
+    ], 'In Dynamic the valve opens while the rules match'),
+    card('Remote buttons', EXS.rows.map(function (r) { return r.el; }),
+      'Press Learn, then hold that button on the original remote near the car until it says Learned. Test sends it.')
+  ]));
+  renderExhaustSettings();
+}
+function renderExhaustSettings() {
+  if (!EXS) return;
+  var st = EX.state, ready = !!st && st.online && st.radio;
+  EXS.radio.textContent = !st ? 'CHECKING' : !st.online ? 'NODE OFFLINE' : st.radio ? 'READY' : 'NO RADIO';
+  EXS.radio.className = 'x-radio ' + (ready ? 'ok' : 'bad');
+  EXS.rows.forEach(function (r, i) {
+    var learning = !!st && st.learning === i, learned = !!st && !!st.learned && st.learned[i];
+    r.sub.textContent = learning ? 'Listening · hold the button on the remote'
+      : st && st.learnResult === 3 && EX.lastLearn === i ? 'Not heard · try again closer to the car'
+      : learned ? 'Learned' : 'Not learned';
+    r.learn.textContent = learning ? 'CANCEL' : 'LEARN';
+    r.learn.disabled = !ready || (st.learning >= 0 && !learning);
+    r.test.disabled = !ready || !learned || st.learning >= 0;
+  });
+  if (!st) { EXS.now.textContent = ''; return; }
+  var has = function (bit) { return (st.valid & (1 << bit)) !== 0; };
+  EXS.now.textContent = !has(0) ? 'Now: no engine data · valve ' + (st.valve === null ? 'unknown' : st.valve ? 'open' : 'closed')
+    : 'Now: ' + Number(st.rpm).toLocaleString() + ' rpm' +
+      (has(2) ? ' · ' + pressOut(st.boost / 10).toFixed(1) + ' ' + pressUnit() : '') +
+      (has(9) ? ' · ' + Math.round(st.tps / 10) + '%' : '') +
+      (has(1) ? ' · ' + Math.round(speedOut(st.kph / 10)) + ' ' + speedUnit() : '') +
+      ' · ' + (st.match ? 'rules match' : 'no rule matches') +
+      ' · valve ' + (st.valve === null ? 'unknown' : st.valve ? 'open' : 'closed');
 }
 
 // ======================================================================
@@ -2343,10 +2591,11 @@ function go(id) {
   if (id === 'climate' || id === 'home') { if (C.status !== 'live') C.status = 'checking'; renderClimate(); climatePoll(); }
   else clearTimeout(C.timer);
   if (id === 'data') { liveLoop(); if (D.sub === 'logs') loadLogs(); else setTimeout(paintTiles, 0); }
+  exLoop();
 }
 function fitViewport() { document.documentElement.style.setProperty('--vh', window.innerHeight + 'px'); }
 function init() {
-  applyTheme(store('mdTheme') === '1' ? 1 : 0);
+  applyColors(store('mdColors') === '1' ? 1 : 0);
   fitViewport();
   window.addEventListener('resize', fitViewport);
   window.addEventListener('orientationchange', function () { setTimeout(fitViewport, 250); });
@@ -2362,12 +2611,13 @@ function init() {
   });
   derived.push(function () {
     if (!S.settings) return;
-    var t = Number(getPath(S.settings, 'appearance.theme')) === 1 ? 1 : 0;
-    applyTheme(t);
-    store('mdTheme', String(t));
+    var c = Number(getPath(S.settings, 'appearance.appColors')) === 1 ? 1 : 0;
+    applyColors(c);
+    store('mdColors', String(c));
   });
   derived.push(function () { $('simChip').className = 'chip' + (S.settings && S.settings.simulation && S.settings.simulation.enabled ? ' on' : ''); });
   derived.push(renderHomeAir);
+  derived.push(renderExhaust);
 
   // Air Ride release on every way the hold can be lost.
   window.addEventListener('blur', holdStop);

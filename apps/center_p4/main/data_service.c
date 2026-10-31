@@ -17,6 +17,7 @@
 #include "freertos/FreeRTOS.h"
 #include "hondata_logger.h"
 #include "settings_service.h"
+#include "vehicle_data.h"
 
 #define LIST_MAX_LOGS 64U
 #define INFO_MAX_BYTES 1024U
@@ -132,6 +133,20 @@ void data_service_update(const cluster_vehicle_fast_t *vehicle, uint8_t gear,
     live_uptime_ms = now_ms;
     taskEXIT_CRITICAL(&live_lock);
     auto_record(vehicle, live, now_ms);
+}
+
+bool data_service_speed(uint16_t *tenths_kph)
+{
+    taskENTER_CRITICAL(&live_lock);
+    const cluster_vehicle_fast_t v = live_vehicle;
+    const uint32_t sampled_ms = live_uptime_ms;
+    taskEXIT_CRITICAL(&live_lock);
+    if (uptime_ms() - sampled_ms > 1000U ||
+        (v.valid_channels & (1UL << VEHICLE_DATA_SPEED)) == 0U) {
+        return false;
+    }
+    *tenths_kph = v.speed_tenths_kph;
+    return true;
 }
 
 static void common_headers(httpd_req_t *request)

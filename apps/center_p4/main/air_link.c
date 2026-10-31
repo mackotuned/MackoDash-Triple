@@ -1,10 +1,13 @@
 #include "air_link.h"
 
 #include "cluster_wireless.h"
+#include "data_service.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 
 #define AIR_RIDE_STATE_TIMEOUT_MS 500U
+/* Air out is refused at or above this road speed (3 km/h). */
+#define AIR_OUT_MAX_TENTHS_KPH 30U
 
 static portMUX_TYPE state_lock = portMUX_INITIALIZER_UNLOCKED;
 static cluster_air_ride_state_t latest;
@@ -126,6 +129,13 @@ esp_err_t air_link_web_command(cluster_air_ride_command_code_t command,
     air_link_get(&air);
     if (command != CLUSTER_AIR_RIDE_RELEASE && (!air.fresh || !air.connected)) {
         return ESP_ERR_INVALID_STATE;
+    }
+    /* Air out only with the car stopped. With no speed data (engine off,
+     * no CAN) the car is taken as parked. */
+    uint16_t tenths_kph;
+    if (command == CLUSTER_AIR_RIDE_AIR_OUT && data_service_speed(&tenths_kph) &&
+        tenths_kph >= AIR_OUT_MAX_TENTHS_KPH) {
+        return ESP_ERR_NOT_ALLOWED;
     }
     return air_link_send_command(command);
 }

@@ -36,6 +36,9 @@ extern "C" {
 #define CLUSTER_CLIMATE_STATE_PAYLOAD_SIZE 12U
 /* Reports from before the fuel sender field; they decode with no fuel. */
 #define CLUSTER_CLIMATE_STATE_PAYLOAD_SIZE_V1 10U
+#define CLUSTER_EXHAUST_PAYLOAD_VERSION 1U
+#define CLUSTER_EXHAUST_COMMAND_PAYLOAD_SIZE 3U
+#define CLUSTER_EXHAUST_STATE_PAYLOAD_SIZE 5U
 
 /* Climate dial positions, matching the Civic control board detents. */
 #define CLUSTER_CLIMATE_FAN_MAX 4U   /* 0 off, 1-4 like the factory knob */
@@ -58,6 +61,8 @@ typedef enum {
     CLUSTER_MSG_OTA_OFFER = 0x0D,
     CLUSTER_MSG_BOOT = 0x0E, /* P4 to sides: one byte, cluster_boot_phase_t */
     CLUSTER_MSG_PAGE_ACTION = 0x0F, /* P4 to sides: one byte, cluster_page_action_t */
+    CLUSTER_MSG_EXHAUST_COMMAND = 0x10, /* P4 to the climate gateway */
+    CLUSTER_MSG_EXHAUST_STATE = 0x11,   /* climate gateway to the P4 */
 } cluster_message_type_t;
 
 /* Boards that can be updated over the air. */
@@ -177,7 +182,12 @@ typedef enum {
     CLUSTER_AIR_RIDE_FRONT_DOWN = 14,
     CLUSTER_AIR_RIDE_REAR_UP = 15,
     CLUSTER_AIR_RIDE_REAR_DOWN = 16,
+    /* Opens every bag's exhaust valve for CLUSTER_AIR_OUT_MS; RELEASE stops
+     * it early. The P4 only sends it with the car stopped. */
+    CLUSTER_AIR_RIDE_AIR_OUT = 17,
 } cluster_air_ride_command_code_t;
+
+#define CLUSTER_AIR_OUT_MS 8000U
 
 typedef struct {
     bool connected;
@@ -298,6 +308,46 @@ typedef struct {
 } cluster_climate_state_t;
 
 #define CLUSTER_CLIMATE_FUEL_NONE 0xFFFFU
+
+/* The exhaust cutout's remote has three buttons; the climate node learns
+ * each one's radio code and sends it on request. */
+#define CLUSTER_EXHAUST_BUTTON_COUNT 3U
+typedef enum {
+    CLUSTER_EXHAUST_BUTTON_OPEN = 0,
+    CLUSTER_EXHAUST_BUTTON_CLOSE,
+    CLUSTER_EXHAUST_BUTTON_THIRD,
+} cluster_exhaust_button_t;
+
+typedef enum {
+    CLUSTER_EXHAUST_SEND = 0,     /* transmit a learned button */
+    CLUSTER_EXHAUST_LEARN,        /* listen for the remote's button */
+    CLUSTER_EXHAUST_CANCEL_LEARN,
+    CLUSTER_EXHAUST_FORGET,       /* erase a learned button */
+    CLUSTER_EXHAUST_ACTION_COUNT,
+} cluster_exhaust_action_t;
+
+typedef struct {
+    uint8_t action; /* cluster_exhaust_action_t */
+    uint8_t button; /* cluster_exhaust_button_t */
+} cluster_exhaust_command_t;
+
+#define CLUSTER_EXHAUST_LEARN_NONE 0xFFU
+
+typedef enum {
+    CLUSTER_EXHAUST_LEARN_IDLE = 0,
+    CLUSTER_EXHAUST_LEARN_LISTENING,
+    CLUSTER_EXHAUST_LEARN_DONE,
+    CLUSTER_EXHAUST_LEARN_FAILED,
+} cluster_exhaust_learn_result_t;
+
+/* Climate node's remote radio, gateway display to the P4. */
+typedef struct {
+    bool connected;      /* the node reports */
+    bool radio_ready;    /* its CC1101 answered */
+    uint8_t learned_mask; /* bit per cluster_exhaust_button_t */
+    uint8_t learning;    /* button being learned or CLUSTER_EXHAUST_LEARN_NONE */
+    uint8_t learn_result; /* cluster_exhaust_learn_result_t of the last learn */
+} cluster_exhaust_state_t;
 
 typedef enum {
     CLUSTER_PROTOCOL_OK = 0,
@@ -421,6 +471,22 @@ cluster_protocol_result_t cluster_climate_state_decode(
     const uint8_t *payload,
     size_t payload_size,
     cluster_climate_state_t *state);
+cluster_protocol_result_t cluster_exhaust_command_encode(
+    const cluster_exhaust_command_t *command,
+    uint8_t *payload,
+    size_t payload_capacity);
+cluster_protocol_result_t cluster_exhaust_command_decode(
+    const uint8_t *payload,
+    size_t payload_size,
+    cluster_exhaust_command_t *command);
+cluster_protocol_result_t cluster_exhaust_state_encode(
+    const cluster_exhaust_state_t *state,
+    uint8_t *payload,
+    size_t payload_capacity);
+cluster_protocol_result_t cluster_exhaust_state_decode(
+    const uint8_t *payload,
+    size_t payload_size,
+    cluster_exhaust_state_t *state);
 
 #ifdef __cplusplus
 }
