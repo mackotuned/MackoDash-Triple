@@ -1096,8 +1096,9 @@ static void app_stream_task(void *argument)
     TickType_t wake = xTaskGetTickCount();
     for (;;) {
         vTaskDelayUntil(&wake, pdMS_TO_TICKS(APP_STREAM_PERIOD_MS));
-        wifi_sta_list_t stations;
-        if (esp_wifi_ap_get_sta_list(&stations) != ESP_OK || stations.num == 0) continue;
+        /* No station check: the side screens are always joined anyway, and
+         * esp_wifi_ap_get_sta_list goes over RPC to the C6, where a timed-out
+         * reply makes esp_hosted read a NULL response and panic. */
         settings_air_state_t air = {0};
         if (air_state_callback) air_state_callback(&air, air_callback_context);
         cluster_climate_state_t climate = {0};
