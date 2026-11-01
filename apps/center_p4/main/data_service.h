@@ -34,5 +34,8 @@ bool data_service_speed(uint16_t *tenths_kph);
  * phone has set the clock. */
 uint32_t data_service_local_time_s(void);
 
+/* Writes "\"live\":{...}" (same units as GET /api/live) for the radio app's
+ * stream; returns the length written, like snprintf. */
+int data_service_stream_json(char *buffer, size_t capacity);
 /* Starts or stops a log by hand (app or knob). */
 esp_err_t data_service_record(bool recording);

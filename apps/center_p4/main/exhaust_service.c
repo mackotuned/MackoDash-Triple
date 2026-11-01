@@ -215,6 +215,22 @@ static esp_err_t state_handler(httpd_req_t *request)
     return httpd_resp_sendstr(request, body);
 }
 
+int exhaust_service_stream_json(char *buffer, size_t capacity)
+{
+    const uint32_t now_ms = uptime_ms();
+    cluster_exhaust_state_t state;
+    bool known, open;
+    taskENTER_CRITICAL(&lock);
+    state = node_state;
+    known = valve_known;
+    open = valve_open;
+    taskEXIT_CRITICAL(&lock);
+    const bool online = node_online(&state, now_ms);
+    return snprintf(buffer, capacity, "\"exhaust\":{\"ok\":%s,\"valve\":%s}",
+                    online && state.radio_ready ? "true" : "false",
+                    !known ? "null" : open ? "true" : "false");
+}
+
 static esp_err_t command_handler(httpd_req_t *request)
 {
     common_headers(request);

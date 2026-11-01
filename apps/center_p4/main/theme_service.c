@@ -154,7 +154,15 @@ static esp_err_t download_handler(httpd_req_t *request)
         httpd_resp_set_type(request, "application/json");
         return httpd_resp_sendstr(request, reply);
     }
-    httpd_resp_set_type(request, "application/octet-stream");
+    /* The radio app ships on the card too, so the head unit's browser can
+     * download and install updates from the dash. */
+    const char *extension = strrchr(path, '.');
+    if (extension && strcmp(extension, ".apk") == 0) {
+        httpd_resp_set_type(request, "application/vnd.android.package-archive");
+        httpd_resp_set_hdr(request, "Content-Disposition", "attachment; filename=\"MackoDash.apk\"");
+    } else {
+        httpd_resp_set_type(request, "application/octet-stream");
+    }
     esp_err_t error = ESP_OK;
     while ((read = fread(chunk, 1, sizeof(chunk), file)) > 0U) {
         error = httpd_resp_send_chunk(request, chunk, (ssize_t)read);

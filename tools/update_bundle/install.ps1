@@ -51,6 +51,13 @@ foreach ($theme in Get-ChildItem themes -Directory -ErrorAction SilentlyContinue
     }
 }
 
+# The radio app waits on the dash's SD card; the radio downloads it from there.
+if (Test-Path "firmware\mackodash.apk") {
+    Write-Host "Copying the radio app ..."
+    $reply = curl.exe -s -X POST --data-binary "@firmware\mackodash.apk" -H "Content-Type: application/octet-stream" "$dash/api/theme/file?theme=app&name=mackodash.apk"
+    if ($reply -notmatch '"size"') { throw "Radio app copy failed: $reply" }
+}
+
 Install right right.bin
 Install left left.bin
 Install knob knob.bin
@@ -67,3 +74,7 @@ if (Test-Path "firmware\center.bin") {
 }
 Write-Host ""
 Write-Host "All installed. Pick the theme in the app: Settings > Theme & screens." -ForegroundColor Green
+if (Test-Path "firmware\mackodash.apk") {
+    Write-Host "Radio app: on the radio, open this in the browser and install it:" -ForegroundColor Green
+    Write-Host "  $dash/api/theme/file?theme=app&name=mackodash.apk" -ForegroundColor Green
+}

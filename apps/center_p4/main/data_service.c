@@ -231,6 +231,38 @@ static esp_err_t live_handler(httpd_req_t *request)
     return httpd_resp_sendstr(request, body);
 }
 
+int data_service_stream_json(char *buffer, size_t capacity)
+{
+    cluster_vehicle_fast_t v;
+    uint8_t gear;
+    bool live;
+    uint32_t sampled_ms;
+    uint16_t fuel_mv;
+    taskENTER_CRITICAL(&live_lock);
+    fuel_mv = live_fuel_mv;
+    v = live_vehicle;
+    gear = live_gear;
+    live = live_real;
+    sampled_ms = live_uptime_ms;
+    taskEXIT_CRITICAL(&live_lock);
+    return snprintf(buffer, capacity,
+                    "\"live\":{\"age\":%" PRIu32 ",\"live\":%s,\"valid\":%" PRIu32
+                    ",\"rpm\":%u,\"kph\":%u,\"boost\":%d,\"ect\":%d,\"iat\":%d,"
+                    "\"afr\":%u,\"oil\":%u,\"fuelp\":%u,\"batt\":%u,\"tps\":%u,"
+                    "\"fuel\":%u,\"ign\":%d,\"eth\":%u,\"knock\":%u,\"gear\":%u,"
+                    "\"fuelmv\":%d}",
+                    uptime_ms() - sampled_ms, live ? "true" : "false",
+                    v.valid_channels, (unsigned)v.rpm,
+                    (unsigned)v.speed_tenths_kph, (int)v.boost_tenths_kpa,
+                    (int)v.coolant_tenths_c, (int)v.intake_tenths_c,
+                    (unsigned)v.afr_thousandths, (unsigned)v.oil_pressure_tenths_kpa,
+                    (unsigned)v.fuel_pressure_tenths_kpa, (unsigned)v.battery_mv,
+                    (unsigned)v.throttle_tenths_percent,
+                    (unsigned)v.fuel_level_tenths_percent, (int)v.ignition_deg,
+                    (unsigned)v.ethanol_tenths_percent, (unsigned)v.knock_count,
+                    (unsigned)gear, fuel_mv == UINT16_MAX ? -1 : (int)fuel_mv);
+}
+
 static int compare_desc(const void *a, const void *b)
 {
     return (int)*(const uint16_t *)b - (int)*(const uint16_t *)a;

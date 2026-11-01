@@ -22,3 +22,6 @@ void exhaust_service_update(const cluster_vehicle_fast_t *vehicle,
 
 /* The climate node's radio report, relayed by the left display. */
 void exhaust_service_store_state(const cluster_exhaust_state_t *state);
+/* Writes "\"exhaust\":{...}" for the radio app's stream; returns the length
+ * written, like snprintf. */
+int exhaust_service_stream_json(char *buffer, size_t capacity);

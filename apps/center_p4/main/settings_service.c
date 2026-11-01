@@ -22,6 +22,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "lwip/sockets.h"
 #include "nvs.h"
 #include "nvs_flash.h"
 #include "odometer.h"
@@ -1068,6 +1069,69 @@ static esp_err_t start_http(void)
     return ota_service_register(http_server);
 }
 
+/* The radio app's live feed: one UDP broadcast on the MackoDash network ten
+ * times a second while anything is joined, so the app never polls and the
+ * five httpd sockets stay free for commands. "rev" is the settings revision;
+ * the app refetches /api/settings when it changes. */
+#define APP_STREAM_PORT 3340
+#define APP_STREAM_PERIOD_MS 100
+
+static void app_stream_task(void *argument)
+{
+    (void)argument;
+    const int sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_IP);
+    if (sock < 0) {
+        ESP_LOGE(TAG, "App stream socket failed");
+        vTaskDelete(NULL);
+        return;
+    }
+    const int broadcast = 1;
+    setsockopt(sock, SOL_SOCKET, SO_BROADCAST, &broadcast, sizeof(broadcast));
+    const struct sockaddr_in to = {
+        .sin_family = AF_INET,
+        .sin_port = htons(APP_STREAM_PORT),
+        .sin_addr.s_addr = htonl(0xC0A804FFUL), /* 192.168.4.255 */
+    };
+    static char packet[1024];
+    TickType_t wake = xTaskGetTickCount();
+    for (;;) {
+        vTaskDelayUntil(&wake, pdMS_TO_TICKS(APP_STREAM_PERIOD_MS));
+        wifi_sta_list_t stations;
+        if (esp_wifi_ap_get_sta_list(&stations) != ESP_OK || stations.num == 0) continue;
+        settings_air_state_t air = {0};
+        if (air_state_callback) air_state_callback(&air, air_callback_context);
+        cluster_climate_state_t climate = {0};
+        const bool climate_online =
+            climate_state_callback && climate_state_callback(&climate);
+        xSemaphoreTake(settings_mutex, portMAX_DELAY);
+        const unsigned revision = current_settings.revision;
+        xSemaphoreGive(settings_mutex);
+        int length = snprintf(
+            packet, sizeof(packet),
+            "{\"v\":1,\"rev\":%u,\"air\":{\"ok\":%s,\"p\":%s,\"comp\":%s,"
+            "\"tank\":%u,\"fl\":%u,\"fr\":%u,\"rl\":%u,\"rr\":%u},"
+            "\"climate\":{\"ok\":%s,\"fan\":%u,\"temp\":%u,\"mode\":%u},",
+            revision, air.right_online && air.air_connected ? "true" : "false",
+            air.pressure_valid ? "true" : "false",
+            air.compressor_valid && air.compressor_on ? "true" : "false",
+            (unsigned)air.tank_psi, (unsigned)air.front_left_psi,
+            (unsigned)air.front_right_psi, (unsigned)air.rear_left_psi,
+            (unsigned)air.rear_right_psi, climate_online ? "true" : "false",
+            (unsigned)climate.target_fan, (unsigned)climate.target_temp,
+            (unsigned)climate.target_mode);
+        if (length > 0 && length < (int)sizeof(packet)) {
+            length += exhaust_service_stream_json(packet + length, sizeof(packet) - length);
+        }
+        if (length > 0 && length < (int)sizeof(packet) - 1) {
+            packet[length++] = ',';
+            length += data_service_stream_json(packet + length, sizeof(packet) - length);
+        }
+        if (length <= 0 || length >= (int)sizeof(packet) - 1) continue;
+        packet[length++] = '}';
+        sendto(sock, packet, length, 0, (const struct sockaddr *)&to, sizeof(to));
+    }
+}
+
 static void network_task(void *argument)
 {
     (void)argument;
@@ -1083,6 +1147,10 @@ static void network_task(void *argument)
 #endif
         dns_server = start_dns_server(&dns_config);
         if (!dns_server) error = ESP_ERR_NO_MEM;
+    }
+    if (error == ESP_OK &&
+        xTaskCreate(app_stream_task, "app_stream", 4096, NULL, 4, NULL) != pdPASS) {
+        error = ESP_ERR_NO_MEM;
     }
     if (error == ESP_OK) {
         ESP_LOGI(TAG, "Phone settings ready: Wi-Fi %s, %s",
