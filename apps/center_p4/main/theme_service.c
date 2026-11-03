@@ -10,12 +10,67 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_rom_crc.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+#include "freertos/task.h"
 
 #define THEME_FILE_MAX_BYTES (2U * 1024U * 1024U)
 #define THEME_CHUNK_BYTES 4096U
 #define THEME_NAME_MAX 40U
 
 static const char *TAG = "theme_service";
+
+/* Side screens fetch 460 KB faces (or ask for their checksum) when the theme
+ * changes. httpd serves one request at a time, so that used to stall the app
+ * and the phone site for seconds; a worker sends these instead. */
+#define FILE_JOB_QUEUE 4
+#define FILE_JOB_STACK 6144
+static QueueHandle_t file_jobs;
+
+/* Checksums already worked out, so a repeat question doesn't read 460 KB
+ * from the card again; an upload drops its entry. */
+#define CRC_CACHE_SIZE 8
+static struct {
+    char path[160];
+    size_t size;
+    uint32_t crc;
+} crc_cache[CRC_CACHE_SIZE];
+static size_t crc_cache_next;
+static portMUX_TYPE crc_lock = portMUX_INITIALIZER_UNLOCKED;
+
+static bool crc_cached(const char *path, uint32_t *crc, size_t *size)
+{
+    bool found = false;
+    taskENTER_CRITICAL(&crc_lock);
+    for (size_t i = 0; i < CRC_CACHE_SIZE && !found; ++i) {
+        if (strcmp(crc_cache[i].path, path) == 0) {
+            *crc = crc_cache[i].crc;
+            *size = crc_cache[i].size;
+            found = true;
+        }
+    }
+    taskEXIT_CRITICAL(&crc_lock);
+    return found;
+}
+
+static void crc_store(const char *path, uint32_t crc, size_t size)
+{
+    taskENTER_CRITICAL(&crc_lock);
+    const size_t slot = crc_cache_next++ % CRC_CACHE_SIZE;
+    strlcpy(crc_cache[slot].path, path, sizeof(crc_cache[slot].path));
+    crc_cache[slot].crc = crc;
+    crc_cache[slot].size = size;
+    taskEXIT_CRITICAL(&crc_lock);
+}
+
+static void crc_forget(const char *path)
+{
+    taskENTER_CRITICAL(&crc_lock);
+    for (size_t i = 0; i < CRC_CACHE_SIZE; ++i) {
+        if (strcmp(crc_cache[i].path, path) == 0) crc_cache[i].path[0] = '\0';
+    }
+    taskEXIT_CRITICAL(&crc_lock);
+}
 
 /* Names are a single path component: letters, digits, '_', '-', '.'. */
 static bool name_ok(const char *name)
@@ -108,6 +163,7 @@ static esp_err_t upload_handler(httpd_req_t *request)
         remaining -= (size_t)received;
     }
     fclose(file);
+    crc_forget(path);
     remove(path);
     if (rename(temporary, path) != 0) {
         remove(temporary);
@@ -122,32 +178,48 @@ static esp_err_t upload_handler(httpd_req_t *request)
     return httpd_resp_sendstr(request, reply);
 }
 
-static esp_err_t download_handler(httpd_req_t *request)
+/* Sends a theme file, or its checksum with ?crc. Runs on the worker for
+ * async requests, or in httpd when the worker is busy. */
+static esp_err_t send_file(httpd_req_t *request)
 {
     char path[160];
     if (request_path(request, path, sizeof(path)) != ESP_OK) {
         return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST,
                                    "theme and name required");
     }
+    char query[128];
+    char unused[4];
+    const bool want_crc = httpd_req_get_url_query_str(request, query, sizeof(query)) == ESP_OK &&
+                          httpd_query_key_value(query, "crc", unused, sizeof(unused)) == ESP_OK;
+    uint32_t crc = 0U;
+    size_t size = 0U;
+    if (want_crc && crc_cached(path, &crc, &size)) {
+        char reply[64];
+        snprintf(reply, sizeof(reply), "{\"size\":%u,\"crc\":%lu}", (unsigned)size, (unsigned long)crc);
+        httpd_resp_set_type(request, "application/json");
+        return httpd_resp_sendstr(request, reply);
+    }
     FILE *file = fopen(path, "rb");
     if (!file) {
         httpd_resp_send_404(request);
         return ESP_OK;
     }
-    char query[128];
-    char unused[4];
-    static char chunk[THEME_CHUNK_BYTES];
+    /* One worker and httpd may both be here: a buffer each. */
+    char *chunk = heap_caps_malloc(THEME_CHUNK_BYTES, MALLOC_CAP_SPIRAM);
+    if (!chunk) {
+        fclose(file);
+        return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, "no memory");
+    }
     size_t read;
-    if (httpd_req_get_url_query_str(request, query, sizeof(query)) == ESP_OK &&
-        httpd_query_key_value(query, "crc", unused, sizeof(unused)) == ESP_OK) {
+    if (want_crc) {
         /* Lets a side display check its cached copy without downloading. */
-        uint32_t crc = 0U;
-        size_t size = 0U;
-        while ((read = fread(chunk, 1, sizeof(chunk), file)) > 0U) {
+        while ((read = fread(chunk, 1, THEME_CHUNK_BYTES, file)) > 0U) {
             crc = esp_rom_crc32_le(crc, (const uint8_t *)chunk, read);
             size += read;
         }
         fclose(file);
+        heap_caps_free(chunk);
+        crc_store(path, crc, size);
         char reply[64];
         snprintf(reply, sizeof(reply), "{\"size\":%u,\"crc\":%lu}",
                  (unsigned)size, (unsigned long)crc);
@@ -164,17 +236,46 @@ static esp_err_t download_handler(httpd_req_t *request)
         httpd_resp_set_type(request, "application/octet-stream");
     }
     esp_err_t error = ESP_OK;
-    while ((read = fread(chunk, 1, sizeof(chunk), file)) > 0U) {
+    while ((read = fread(chunk, 1, THEME_CHUNK_BYTES, file)) > 0U) {
         error = httpd_resp_send_chunk(request, chunk, (ssize_t)read);
         if (error != ESP_OK) break;
     }
     fclose(file);
+    heap_caps_free(chunk);
     if (error == ESP_OK) error = httpd_resp_send_chunk(request, NULL, 0);
     return error;
 }
 
+static void file_worker(void *argument)
+{
+    (void)argument;
+    httpd_req_t *request;
+    for (;;) {
+        if (xQueueReceive(file_jobs, &request, portMAX_DELAY) != pdTRUE) continue;
+        send_file(request);
+        httpd_req_async_handler_complete(request);
+    }
+}
+
+static esp_err_t download_handler(httpd_req_t *request)
+{
+    httpd_req_t *copy = NULL;
+    if (file_jobs && httpd_req_async_handler_begin(request, &copy) == ESP_OK) {
+        if (xQueueSend(file_jobs, &copy, 0) == pdTRUE) return ESP_OK;
+        httpd_req_async_handler_complete(copy);
+    }
+    return send_file(request);
+}
+
 esp_err_t theme_service_register(httpd_handle_t server)
 {
+    if (!file_jobs) {
+        file_jobs = xQueueCreate(FILE_JOB_QUEUE, sizeof(httpd_req_t *));
+        if (file_jobs && xTaskCreate(file_worker, "theme_send", FILE_JOB_STACK, NULL, 4, NULL) != pdPASS) {
+            vQueueDelete(file_jobs);
+            file_jobs = NULL;
+        }
+    }
     const httpd_uri_t handlers[] = {
         {.uri = "/api/theme/file", .method = HTTP_POST, .handler = upload_handler},
         {.uri = "/api/theme/file", .method = HTTP_GET, .handler = download_handler},
