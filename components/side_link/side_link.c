@@ -14,6 +14,7 @@
 #include "esp_rom_crc.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
 #include "freertos/task.h"
 #include "side_display.h"
 
@@ -126,20 +127,65 @@ static bool p4_crc(const char *theme, const char *name, uint32_t *crc)
     return ok;
 }
 
+/* A card copy shows at once; this checks it against the P4's afterwards
+ * (the P4 checksums 460 KB, which held a theme switch dark), and refreshes
+ * the card when the P4 has a newer one, for the next switch or restart. */
+typedef struct {
+    char theme[24];
+    char name[40];
+    size_t size;
+    uint32_t crc;
+} theme_check_t;
+
+#define THEME_CHECK_DELAY_MS 3000
+static QueueHandle_t theme_checks;
+
+static void theme_check_task(void *argument)
+{
+    (void)argument;
+    theme_check_t check;
+    for (;;) {
+        if (xQueueReceive(theme_checks, &check, portMAX_DELAY) != pdTRUE) continue;
+        vTaskDelay(pdMS_TO_TICKS(THEME_CHECK_DELAY_MS));
+        uint32_t latest;
+        if (!p4_crc(check.theme, check.name, &latest) || latest == check.crc) continue;
+        uint8_t *data = download(check.theme, check.name, check.size);
+        if (!data) continue;
+        char path[128];
+        snprintf(path, sizeof(path), "%s/themes/%s/%s", SIDE_SD_MOUNT_POINT, check.theme, check.name);
+        ESP_LOGI(TAG, "%s/%s changed on the P4; card updated for next time", check.theme, check.name);
+        write_card(check.theme, path, data, check.size);
+        heap_caps_free(data);
+    }
+}
+
+static void check_later(const char *theme, const char *name, const uint8_t *data, size_t size)
+{
+    if (!theme_checks) {
+        theme_checks = xQueueCreate(4, sizeof(theme_check_t));
+        if (!theme_checks) return;
+        if (xTaskCreate(theme_check_task, "theme_check", 4096, NULL, 2, NULL) != pdPASS) {
+            vQueueDelete(theme_checks);
+            theme_checks = NULL;
+            return;
+        }
+    }
+    theme_check_t check = {.size = size, .crc = esp_rom_crc32_le(0U, data, size)};
+    strlcpy(check.theme, theme, sizeof(check.theme));
+    strlcpy(check.name, name, sizeof(check.name));
+    xQueueSend(theme_checks, &check, 0);
+}
+
 uint8_t *side_link_theme_file(const char *theme, const char *name, size_t size)
 {
     char path[128];
     snprintf(path, sizeof(path), "%s/themes/%s/%s", SIDE_SD_MOUNT_POINT, theme,
              name);
     uint8_t *data = read_card(path, size);
-    uint32_t latest;
-    if (data && p4_crc(theme, name, &latest) &&
-        latest != esp_rom_crc32_le(0U, data, size)) {
-        ESP_LOGI(TAG, "%s/%s changed on the P4; updating the card", theme, name);
-        heap_caps_free(data);
-        data = NULL;
+    if (data) {
+        check_later(theme, name, data, size);
+        return data;
     }
-    if (data) return data;
     data = download(theme, name, size);
     if (data) {
         ESP_LOGI(TAG, "Downloaded %s/%s from the P4", theme, name);
