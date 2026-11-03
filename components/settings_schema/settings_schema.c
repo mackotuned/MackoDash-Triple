@@ -103,6 +103,12 @@ void cluster_settings_set_auto_record_defaults(cluster_settings_t *settings)
     settings->auto_record.stop_seconds = 60U;
 }
 
+void cluster_settings_set_air_out_defaults(cluster_settings_t *settings)
+{
+    settings->air_out.seconds = 6U;
+    settings->air_out.block_moving = true;
+}
+
 void cluster_settings_set_exhaust_defaults(cluster_settings_t *settings)
 {
     settings->exhaust = (cluster_exhaust_settings_t){
@@ -174,6 +180,7 @@ void cluster_settings_set_defaults(cluster_settings_t *settings)
     cluster_settings_set_screen_defaults(settings);
     cluster_settings_set_auto_record_defaults(settings);
     cluster_settings_set_exhaust_defaults(settings);
+    cluster_settings_set_air_out_defaults(settings);
 }
 
 bool cluster_settings_validate(cluster_settings_t *settings)
@@ -296,6 +303,9 @@ bool cluster_settings_validate(cluster_settings_t *settings)
     if (exhaust->close_delay_tenths > 200U) exhaust->close_delay_tenths = 200U;
     if (exhaust->app_colors > 1U) exhaust->app_colors = 0U;
     unchanged &= memcmp(&exhaust_before, exhaust, sizeof(exhaust_before)) == 0;
+    const uint8_t air_out_seconds = settings->air_out.seconds;
+    settings->air_out.seconds = (uint8_t)clamp_u16(air_out_seconds, 1U, 10U);
+    unchanged &= air_out_seconds == settings->air_out.seconds;
     cluster_screen_layout_settings_t *layout = &settings->screen_layout;
     if (layout->pressure_style >= CLUSTER_SETTINGS_PRESSURE_STYLE_COUNT) {
         layout->pressure_style = 0U;

@@ -212,7 +212,9 @@ cluster_protocol_result_t cluster_air_ride_command_encode(
 
     payload[0] = CLUSTER_AIR_RIDE_PAYLOAD_VERSION;
     payload[1] = (uint8_t)command->code;
-    write_u16_le(&payload[2], command->compressor_on_psi);
+    write_u16_le(&payload[2], command->code == CLUSTER_AIR_RIDE_AIR_OUT
+                                  ? command->air_out_seconds
+                                  : command->compressor_on_psi);
     write_u16_le(&payload[4], command->compressor_off_psi);
     return CLUSTER_PROTOCOL_OK;
 }
@@ -238,6 +240,12 @@ cluster_protocol_result_t cluster_air_ride_command_decode(
     command->code = (cluster_air_ride_command_code_t)payload[1];
     command->compressor_on_psi = read_u16_le(&payload[2]);
     command->compressor_off_psi = read_u16_le(&payload[4]);
+    command->air_out_seconds = 0U;
+    if (command->code == CLUSTER_AIR_RIDE_AIR_OUT) {
+        const uint16_t seconds = command->compressor_on_psi;
+        command->air_out_seconds = seconds <= UINT8_MAX ? (uint8_t)seconds : 0U;
+        command->compressor_on_psi = 0U;
+    }
     return CLUSTER_PROTOCOL_OK;
 }
 

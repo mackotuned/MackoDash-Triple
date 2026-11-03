@@ -69,6 +69,7 @@ esp_err_t air_link_send_command(cluster_air_ride_command_code_t code)
         .code = code,
         .compressor_on_psi = settings.air_ride.compressor_on_psi,
         .compressor_off_psi = settings.air_ride.compressor_off_psi,
+        .air_out_seconds = settings.air_out.seconds,
     };
     uint8_t payload[CLUSTER_AIR_RIDE_COMMAND_PAYLOAD_SIZE];
     if (cluster_air_ride_command_encode(&command, payload, sizeof(payload)) !=
@@ -130,10 +131,13 @@ esp_err_t air_link_web_command(cluster_air_ride_command_code_t command,
     if (command != CLUSTER_AIR_RIDE_RELEASE && (!air.fresh || !air.connected)) {
         return ESP_ERR_INVALID_STATE;
     }
-    /* Air out only with the car stopped. With no speed data (engine off,
-     * no CAN) the car is taken as parked. */
+    /* With block_moving, Air out only with the car stopped. With no speed
+     * data (engine off, no CAN) the car is taken as parked. */
+    cluster_settings_t settings;
+    settings_service_get(&settings);
     uint16_t tenths_kph;
-    if (command == CLUSTER_AIR_RIDE_AIR_OUT && data_service_speed(&tenths_kph) &&
+    if (command == CLUSTER_AIR_RIDE_AIR_OUT && settings.air_out.block_moving &&
+        data_service_speed(&tenths_kph) &&
         tenths_kph >= AIR_OUT_MAX_TENTHS_KPH) {
         return ESP_ERR_NOT_ALLOWED;
     }

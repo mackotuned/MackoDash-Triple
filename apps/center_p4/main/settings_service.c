@@ -168,6 +168,10 @@ static bool record_load(const uint8_t *blob, size_t size,
         /* The exhaust fields may start in schema 11's struct padding. */
         cluster_settings_set_exhaust_defaults(settings);
     }
+    if (header.schema_version < 13U) {
+        /* The Air out fields may start in schema 12's struct padding. */
+        cluster_settings_set_air_out_defaults(settings);
+    }
     *version = header.schema_version;
     return true;
 }
@@ -299,6 +303,8 @@ static cJSON *settings_to_json(const cluster_settings_t *settings)
     cJSON_AddNumberToObject(air, "compressorOffPsi", settings->air_ride.compressor_off_psi);
     JSON_ADD_ARRAY(air, "presetPsi", settings->air_ride.preset_psi,
                    CLUSTER_AIR_RIDE_PRESET_COUNT);
+    cJSON_AddNumberToObject(air, "airOutSeconds", settings->air_out.seconds);
+    cJSON_AddBoolToObject(air, "airOutBlockMoving", settings->air_out.block_moving);
 
     cJSON *logging = cJSON_AddObjectToObject(root, "logging");
     cJSON_AddBoolToObject(logging, "autoRecord", settings->logging.auto_record);
@@ -430,6 +436,8 @@ static bool apply_patch(cluster_settings_t *settings, const char *key,
     SET_BOOL(settings->air_ride.enabled, "airRide.enabled");
     SET_U16(settings->air_ride.compressor_on_psi, "airRide.compressorOnPsi");
     SET_U16(settings->air_ride.compressor_off_psi, "airRide.compressorOffPsi");
+    SET_U8(settings->air_out.seconds, "airRide.airOutSeconds");
+    SET_BOOL(settings->air_out.block_moving, "airRide.airOutBlockMoving");
     SET_BOOL(settings->logging.auto_record, "logging.autoRecord");
     SET_U8(settings->logging.log_name, "logging.logName");
     SET_U16(settings->auto_record.start_rpm, "logging.autoStartRpm");

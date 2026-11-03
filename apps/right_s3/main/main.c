@@ -121,10 +121,15 @@ static void handle_air_command(const cluster_frame_view_t *view)
             command.compressor_on_psi, command.compressor_off_psi);
     } else if (command.code == CLUSTER_AIR_RIDE_AIR_OUT) {
         /* The gateway closes the valves itself after the time; only a
-         * RELEASE (the app's STOP) ends it sooner. */
-        error = air_ride_gateway_air_out(CLUSTER_AIR_OUT_MS);
+         * RELEASE (the app's STOP) ends it sooner. A P4 from before the
+         * setting sends no time. */
+        const uint32_t duration_ms =
+            command.air_out_seconds >= 1U && command.air_out_seconds <= 10U
+                ? command.air_out_seconds * 1000U
+                : CLUSTER_AIR_OUT_MS;
+        error = air_ride_gateway_air_out(duration_ms);
         remote_command_active = false;
-        if (error == ESP_OK) ESP_LOGW(TAG, "Air out for %u ms", CLUSTER_AIR_OUT_MS);
+        if (error == ESP_OK) ESP_LOGW(TAG, "Air out for %u ms", (unsigned)duration_ms);
     } else {
         const air_ride_command_t manual = gateway_command(command.code);
         error = air_ride_gateway_command(manual);

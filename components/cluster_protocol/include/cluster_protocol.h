@@ -184,8 +184,8 @@ typedef enum {
     CLUSTER_AIR_RIDE_FRONT_DOWN = 14,
     CLUSTER_AIR_RIDE_REAR_UP = 15,
     CLUSTER_AIR_RIDE_REAR_DOWN = 16,
-    /* Opens every bag's exhaust valve for CLUSTER_AIR_OUT_MS; RELEASE stops
-     * it early. The P4 only sends it with the car stopped. */
+    /* Opens every bag's exhaust valve for air_out_seconds (CLUSTER_AIR_OUT_MS
+     * when 0); RELEASE stops it early. */
     CLUSTER_AIR_RIDE_AIR_OUT = 17,
 } cluster_air_ride_command_code_t;
 
@@ -209,6 +209,9 @@ typedef struct {
     cluster_air_ride_command_code_t code;
     uint16_t compressor_on_psi;
     uint16_t compressor_off_psi;
+    /* AIR_OUT only, sent in compressor_on_psi's bytes, which AIR_OUT has no
+     * use for; a receiver built before this field ignores them. */
+    uint8_t air_out_seconds;
 } cluster_air_ride_command_t;
 
 typedef struct {

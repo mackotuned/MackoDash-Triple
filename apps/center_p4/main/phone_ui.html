@@ -1289,6 +1289,10 @@ function buildAirSetup(p) {
       stepper('airRide.compressorOnPsi', 'Turn on below', { min: 80, max: 195, step: 1 }, 'psi tank'),
       stepper('airRide.compressorOffPsi', 'Turn off at', { min: 85, max: 200, step: 1 }, 'psi · at least 5 above on')
     ]),
+    card('Air out', [
+      stepper('airRide.airOutSeconds', 'Vent time', { min: 1, max: 10, step: 1, suffix: ' s' }, 'All four bags'),
+      toggle('airRide.airOutBlockMoving', 'Block while moving', 'Refused above 2 mph')
+    ]),
     card('Presets', [0, 1, 2, 3, 4, 5].map(function (i) {
       return stepper('airRide.presetPsi.' + i, 'P' + (i + 1), { min: 0, max: 200, step: 1, suffix: ' psi' });
     }), 'Stored targets — not applied automatically yet')
@@ -1698,9 +1702,11 @@ function renderAir() {
   if (!armed) holdStop();
 }
 // Air out: a warning held for two seconds, then STOP while the bags vent.
-// The P4 refuses it while the car moves and the right display closes the
-// valves itself after AIR_OUT_SECONDS.
-var AIR_OUT_SECONDS = 8, AO = { el: null, tick: null };
+// The P4 refuses it while the car moves (unless that is turned off in Air Ride
+// setup) and the right display closes the valves itself after the vent time.
+var AO = { el: null, tick: null };
+function airOutSeconds() { var v = S.settings && getPath(S.settings, 'airRide.airOutSeconds'); return v > 0 ? v : 8; }
+function airOutBlocksMoving() { var v = S.settings && getPath(S.settings, 'airRide.airOutBlockMoving'); return v !== false; }
 function airOutClose() {
   clearInterval(AO.tick);
   if (AO.el) { AO.el.className = 'ao'; AO.el.replaceChildren(); }
@@ -1722,8 +1728,8 @@ function airOutOpen() {
     function () { if (frame) { cancelAnimationFrame(frame); frame = null; fill.style.width = '0'; } });
   AO.el.replaceChildren(h('div', { class: 'ao-card', role: 'dialog', 'aria-label': 'Air out warning' }, [
     h('h3', { html: I.warnings }, document.createTextNode('AIR OUT')),
-    h('p', { text: 'All four bags vent for ' + AIR_OUT_SECONDS + ' seconds and the car drops onto the bump stops.' }),
-    h('ul', null, ['Car stopped (it only works at 0 mph)', 'Nobody under or beside the car',
+    h('p', { text: 'All four bags vent for ' + airOutSeconds() + ' seconds and the car drops onto the bump stops.' }),
+    h('ul', null, [airOutBlocksMoving() ? 'Car stopped (it only works at 0 mph)' : 'Car stopped (moving is NOT blocked)', 'Nobody under or beside the car',
       'Wheels straight, nothing under the tires or fenders'].map(function (t) { return h('li', { text: t }); })),
     h('div', { class: 'ao-acts' }, [cancel, arm])]));
   AO.el.className = 'ao on';
@@ -1736,7 +1742,7 @@ function airOutFire() {
           : 'Air Ride not armed', true);
       return;
     }
-    var left = AIR_OUT_SECONDS, count = h('small');
+    var left = airOutSeconds(), count = h('small');
     var stop = h('button', { class: 'ao-stop' }, [document.createTextNode('STOP'), count]);
     function show() { count.textContent = 'VENTING · ' + left + ' S'; }
     stop.addEventListener('click', function () {

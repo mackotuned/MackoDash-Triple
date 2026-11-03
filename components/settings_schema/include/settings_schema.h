@@ -9,8 +9,8 @@
 extern "C" {
 #endif
 
-#define CLUSTER_SETTINGS_SCHEMA_VERSION 12U
-/* Oldest record that still loads: versions 6 to 11 are prefixes of the
+#define CLUSTER_SETTINGS_SCHEMA_VERSION 13U
+/* Oldest record that still loads: versions 6 to 12 are prefixes of the
  * current struct; their missing fields take defaults. */
 #define CLUSTER_SETTINGS_SCHEMA_PREVIOUS_VERSION 6U
 /* Pressure page layouts (cluster_pressure_style_t). */
@@ -222,6 +222,13 @@ typedef struct {
     uint8_t app_colors;
 } cluster_exhaust_settings_t;
 
+/* Added in schema 13. How long Air out vents (the gateway takes 1-10 s),
+ * and whether it is refused while the car is moving. */
+typedef struct {
+    uint8_t seconds;
+    bool block_moving;
+} cluster_air_out_settings_t;
+
 typedef struct {
     uint16_t schema_version;
     uint16_t revision;
@@ -236,6 +243,7 @@ typedef struct {
     cluster_screen_layout_settings_t screen_layout;
     cluster_auto_record_settings_t auto_record;
     cluster_exhaust_settings_t exhaust;
+    cluster_air_out_settings_t air_out;
 } cluster_settings_t;
 
 void cluster_settings_set_defaults(cluster_settings_t *settings);
@@ -250,6 +258,8 @@ bool cluster_settings_side_view_valid(uint8_t view);
 void cluster_settings_set_auto_record_defaults(cluster_settings_t *settings);
 /* Defaults for the schema 12 exhaust fields only. */
 void cluster_settings_set_exhaust_defaults(cluster_settings_t *settings);
+/* Defaults for the schema 13 Air out fields only. */
+void cluster_settings_set_air_out_defaults(cluster_settings_t *settings);
 bool cluster_settings_validate(cluster_settings_t *settings);
 
 #ifdef __cplusplus
