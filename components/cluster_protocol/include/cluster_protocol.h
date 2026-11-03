@@ -64,7 +64,19 @@ typedef enum {
     CLUSTER_MSG_PAGE_ACTION = 0x0F, /* P4 to sides: one byte, cluster_page_action_t */
     CLUSTER_MSG_EXHAUST_COMMAND = 0x10, /* P4 to the climate gateway */
     CLUSTER_MSG_EXHAUST_STATE = 0x11,   /* climate gateway to the P4 */
+    /* A new theme, Civic trim or layout, shown on all three screens at once
+     * (see CLUSTER_LOOK_*): */
+    CLUSTER_MSG_LOOK_READY = 0x12, /* side to P4: drawn the new look while dark */
+    CLUSTER_MSG_LOOK_SHOW = 0x13,  /* P4 to sides: fade the new look in now */
 } cluster_message_type_t;
+
+/* LOOK_READY: [display (cluster_display_target_t), revision lo, revision hi];
+ * LOOK_SHOW: [revision lo, revision hi]. The revision is the settings
+ * revision that changed the look, so a late message for an older change is
+ * ignored. Each screen fades its backlight out, switches while dark, and
+ * fades in on SHOW (or by itself after a timeout if SHOW never comes). */
+#define CLUSTER_LOOK_READY_PAYLOAD_SIZE 3U
+#define CLUSTER_LOOK_SHOW_PAYLOAD_SIZE 2U
 
 /* Boards that can be updated over the air. */
 typedef enum {

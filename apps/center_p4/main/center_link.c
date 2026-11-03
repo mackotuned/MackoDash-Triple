@@ -43,7 +43,26 @@ static atomic_bool knob_climate_view_open = ATOMIC_VAR_INIT(false);
 #define BOOT_SHOW_MS 5000LL
 #define BOOT_SWEEP_MS 2000LL
 #define BOOT_SEND_PERIOD_MS 200LL
+/* A look switch waits this long at most for the sides' LOOK_READY. */
+#define LOOK_WAIT_MS 4000LL
+#define LOOK_SHOW_SENDS 3
+#define LOOK_SHOW_PERIOD_MS 120LL
 static atomic_uint_fast8_t sides_seen = ATOMIC_VAR_INIT(0U);
+
+/* The look the sides were last sent, and the switch in progress. */
+static struct {
+    bool known;
+    uint8_t theme;
+    uint8_t trim;
+    bool swap;
+    bool waiting;
+    uint16_t revision;
+    int64_t started_us;
+    int64_t sent_us;
+    int sends_left;
+} look;
+static atomic_uint_fast8_t look_ready_mask = ATOMIC_VAR_INIT(0U);
+static atomic_uint_fast16_t look_ready_revision = ATOMIC_VAR_INIT(0U);
 static int boot_phase = CLUSTER_BOOT_WAIT;
 static bool boot_finished;
 static int64_t boot_phase_us;
@@ -440,6 +459,15 @@ static void receive_task(void *argument)
             ESP_ERROR_CHECK_WITHOUT_ABORT(cluster_wireless_send(
                 CLUSTER_WIRELESS_ROLE_KNOB | CLUSTER_WIRELESS_ROLE_LEFT, frame,
                 frame_size));
+        } else if (view.type == CLUSTER_MSG_LOOK_READY &&
+                   view.payload_size == CLUSTER_LOOK_READY_PAYLOAD_SIZE) {
+            const uint8_t display = view.payload[0];
+            const uint16_t revision = (uint16_t)(view.payload[1] | (view.payload[2] << 8));
+            if ((display == CLUSTER_DISPLAY_LEFT || display == CLUSTER_DISPLAY_RIGHT) &&
+                revision == atomic_load_explicit(&look_ready_revision, memory_order_acquire)) {
+                atomic_fetch_or_explicit(&look_ready_mask, 1U << display, memory_order_acq_rel);
+            }
+            atomic_fetch_or_explicit(&sides_seen, 1U << display, memory_order_acq_rel);
         } else if (view.type == CLUSTER_MSG_DISPLAY_MODE) {
             /* A side display reports its page (on connect or our request). */
             cluster_display_mode_t mode;
@@ -455,9 +483,63 @@ static void receive_task(void *argument)
     }
 }
 
+/*
+ * Theme, trim or layout changed: send the sides their settings now rather
+ * than with the next status, then show the new look on all three screens
+ * together once every side seen since boot has it ready (or LOOK_WAIT_MS).
+ */
+static esp_err_t send_display_settings(void);
+
+static void look_tick(int64_t now)
+{
+    cluster_settings_t settings;
+    settings_service_get(&settings);
+    const bool changed = settings.appearance.theme != look.theme ||
+                         settings.screen_layout.civic_trim != look.trim ||
+                         settings.screen_layout.civic_swap != look.swap;
+    if (!look.known || changed) {
+        const bool first = !look.known;
+        look.known = true;
+        look.theme = settings.appearance.theme;
+        look.trim = settings.screen_layout.civic_trim;
+        look.swap = settings.screen_layout.civic_swap;
+        if (!first && boot_finished) {
+            look.waiting = true;
+            look.revision = settings.revision;
+            look.started_us = now;
+            atomic_store_explicit(&look_ready_revision, settings.revision, memory_order_release);
+            atomic_store_explicit(&look_ready_mask, 0U, memory_order_release);
+            ESP_ERROR_CHECK_WITHOUT_ABORT(send_display_settings());
+        }
+    }
+    if (look.waiting) {
+        const uint8_t wanted = atomic_load_explicit(&sides_seen, memory_order_acquire) &
+                               ((1U << CLUSTER_DISPLAY_LEFT) | (1U << CLUSTER_DISPLAY_RIGHT));
+        const bool sides_ready =
+            (atomic_load_explicit(&look_ready_mask, memory_order_acquire) & wanted) == wanted;
+        if (!center_display_look_busy() &&
+            (sides_ready || now - look.started_us >= LOOK_WAIT_MS * 1000LL)) {
+            look.waiting = false;
+            look.sends_left = LOOK_SHOW_SENDS;
+            look.sent_us = 0;
+            center_display_look_show();
+        }
+    }
+    /* Repeated a few times: broadcasts can be lost; the sides act once. */
+    if (look.sends_left > 0 && now - look.sent_us >= LOOK_SHOW_PERIOD_MS * 1000LL) {
+        look.sent_us = now;
+        look.sends_left--;
+        const uint8_t payload[CLUSTER_LOOK_SHOW_PAYLOAD_SIZE] = {
+            (uint8_t)look.revision, (uint8_t)(look.revision >> 8)};
+        ESP_ERROR_CHECK_WITHOUT_ABORT(cluster_wireless_send_message(
+            CLUSTER_WIRELESS_ROLE_SIDES, CLUSTER_MSG_LOOK_SHOW, payload, sizeof(payload)));
+    }
+}
+
 void center_link_boot_tick(void)
 {
     update_center_view();
+    look_tick(esp_timer_get_time());
     if (boot_finished) return;
     const int64_t now = esp_timer_get_time();
     if (boot_phase_us == 0) boot_phase_us = now;

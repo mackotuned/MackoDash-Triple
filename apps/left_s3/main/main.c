@@ -58,12 +58,22 @@ static void view_changed(cluster_display_view_t view)
     side_link_report_view(CLUSTER_DISPLAY_LEFT, view);
 }
 
+/* A new theme is drawn here while dark; the P4 shows all three together. */
+static void look_ready(uint16_t revision)
+{
+    const uint8_t payload[CLUSTER_LOOK_READY_PAYLOAD_SIZE] = {
+        CLUSTER_DISPLAY_LEFT, (uint8_t)revision, (uint8_t)(revision >> 8)};
+    cluster_wireless_send_message(CLUSTER_WIRELESS_ROLE_CENTER, CLUSTER_MSG_LOOK_READY,
+                                  payload, sizeof(payload));
+}
+
 static const side_pages_config_t pages_config = {
     .display = CLUSTER_DISPLAY_LEFT,
     .first_view = CLUSTER_VIEW_PRESSURE,
     .air = &air_backend,
     .view_changed = view_changed,
     .load_theme_file = side_link_theme_file,
+    .look_ready = look_ready,
 };
 
 /* The left display is the climate gateway: it forwards the P4's target
@@ -134,6 +144,11 @@ static void handle_message(const cluster_frame_view_t *view)
     case CLUSTER_MSG_PAGE_ACTION:
         if (view->payload_size == CLUSTER_PAGE_ACTION_PAYLOAD_SIZE) {
             side_pages_page_action((cluster_page_action_t)view->payload[0]);
+        }
+        break;
+    case CLUSTER_MSG_LOOK_SHOW:
+        if (view->payload_size == CLUSTER_LOOK_SHOW_PAYLOAD_SIZE) {
+            side_pages_look_show((uint16_t)(view->payload[0] | (view->payload[1] << 8)));
         }
         break;
     case CLUSTER_MSG_BOOT:

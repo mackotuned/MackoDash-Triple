@@ -23,6 +23,10 @@ uint8_t *center_display_snapshot(size_t *size);
  * its first (black) frame; then SHOW puts up the logo and SWEEP fades it
  * into the tach sweep. Safe from any task. */
 bool center_display_first_frame(void);
+/* A look switch (theme, trim, layout) is still fading out to apply. */
+bool center_display_look_busy(void);
+/* Fade the new look in; center_link calls it once the sides are ready. */
+void center_display_look_show(void);
 /* Fuel from the climate node's sender, which is valid without the Hondata. */
 void center_display_set_node_fuel(uint16_t tenths_percent, bool valid);
 void center_display_boot(cluster_boot_phase_t phase);

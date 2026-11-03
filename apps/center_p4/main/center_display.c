@@ -158,6 +158,17 @@ static lv_image_dsc_t boot_logo_image;
 static atomic_bool startup_sweep_started = ATOMIC_VAR_INIT(false);
 static atomic_bool startup_sweep_finished = ATOMIC_VAR_INIT(false);
 static atomic_bool settings_pending = ATOMIC_VAR_INIT(false);
+
+/* A new theme, trim or layout fades the backlight out, switches while dark
+ * and fades in when center_link has heard the sides are ready, so all three
+ * screens change together. Owned by the LVGL task. */
+typedef enum { LOOK_IDLE, LOOK_FADING_OUT, LOOK_DARK, LOOK_FADING_IN } look_state_t;
+#define LOOK_FADE_OUT_MS 220U
+#define LOOK_FADE_IN_MS 450U
+static look_state_t look_state = LOOK_IDLE;
+static atomic_bool look_busy = ATOMIC_VAR_INIT(false);
+static atomic_bool look_show_request = ATOMIC_VAR_INIT(false);
+static int32_t backlight_shown = -1;
 static atomic_bool air_view_open = ATOMIC_VAR_INIT(false);
 static atomic_bool climate_view_open = ATOMIC_VAR_INIT(false);
 /* Node fuel in tenths of a percent, or UINT32_MAX when it has none. */
@@ -385,8 +396,69 @@ static void apply_settings_locked(void)
 
     tach.valid = false;
     tach_set_rpm(tach.rpm);
-    bsp_display_brightness_set(
-        (int)settings.appearance.brightness[CLUSTER_SCREEN_CENTER]);
+    if (look_state == LOOK_IDLE) {
+        backlight_shown = (int32_t)settings.appearance.brightness[CLUSTER_SCREEN_CENTER];
+        bsp_display_brightness_set((int)backlight_shown);
+    }
+}
+
+static void backlight_step(void *unused, int32_t percent)
+{
+    (void)unused;
+    backlight_shown = percent;
+    bsp_display_brightness_set((int)percent);
+}
+
+static void backlight_fade(int32_t to, uint32_t ms, lv_anim_completed_cb_t done)
+{
+    lv_anim_delete(&look_state, backlight_step);
+    lv_anim_t fade;
+    lv_anim_init(&fade);
+    lv_anim_set_var(&fade, &look_state);
+    lv_anim_set_values(&fade, backlight_shown < 0 ? 100 : backlight_shown, to);
+    lv_anim_set_duration(&fade, ms);
+    lv_anim_set_path_cb(&fade, lv_anim_path_ease_in_out);
+    lv_anim_set_exec_cb(&fade, backlight_step);
+    lv_anim_set_completed_cb(&fade, done);
+    lv_anim_start(&fade);
+}
+
+static void look_dark(lv_anim_t *animation)
+{
+    (void)animation;
+    look_state = LOOK_DARK;
+    apply_settings_locked();
+    atomic_store_explicit(&look_busy, false, memory_order_release);
+}
+
+static void look_lit(lv_anim_t *animation)
+{
+    (void)animation;
+    look_state = LOOK_IDLE;
+}
+
+/* What the sides draw differently: the theme, the Civic trim and layout. */
+static bool look_changes(const cluster_settings_t *next)
+{
+    return next->appearance.theme != settings.appearance.theme ||
+           next->screen_layout.civic_trim != settings.screen_layout.civic_trim ||
+           next->screen_layout.civic_swap != settings.screen_layout.civic_swap;
+}
+
+/* Settings waiting: apply them, fading out first when the look changes. */
+static void settings_take_locked(void)
+{
+    if (look_state == LOOK_FADING_OUT) return; /* applied once dark */
+    cluster_settings_t next;
+    settings_service_get(&next);
+    if (look_state != LOOK_DARK && look_changes(&next) &&
+        atomic_load_explicit(&startup_sweep_finished, memory_order_acquire)) {
+        look_state = LOOK_FADING_OUT;
+        atomic_store_explicit(&look_busy, true, memory_order_release);
+        backlight_fade(0, LOOK_FADE_OUT_MS, look_dark);
+        return;
+    }
+    apply_settings_locked();
 }
 
 /* ---- Timers -------------------------------------------------------------- */
@@ -502,7 +574,13 @@ static void status_update(lv_timer_t *timer)
 {
     (void)timer;
     if (atomic_load_explicit(&settings_pending, memory_order_acquire)) {
-        apply_settings_locked();
+        settings_take_locked();
+    }
+    if (atomic_exchange_explicit(&look_show_request, false, memory_order_acq_rel) &&
+        look_state == LOOK_DARK) {
+        look_state = LOOK_FADING_IN;
+        backlight_fade((int32_t)settings.appearance.brightness[CLUSTER_SCREEN_CENTER],
+                       LOOK_FADE_IN_MS, look_lit);
     }
     civic_try_load();
     audi_dis_try_load();
@@ -981,6 +1059,16 @@ uint8_t *center_display_snapshot(size_t *size)
     }
     bsp_display_unlock();
     return copy;
+}
+
+bool center_display_look_busy(void)
+{
+    return atomic_load_explicit(&look_busy, memory_order_acquire);
+}
+
+void center_display_look_show(void)
+{
+    atomic_store_explicit(&look_show_request, true, memory_order_release);
 }
 
 bool center_display_first_frame(void)

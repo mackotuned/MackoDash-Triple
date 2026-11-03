@@ -50,6 +50,9 @@ typedef struct {
      * from a worker task, may block. */
     uint8_t *(*load_theme_file)(const char *theme, const char *name,
                                 size_t size);
+    /* Tells the P4 this display has drawn a new look (settings revision)
+     * while dark. Runs with the LVGL lock held; must not block. */
+    void (*look_ready)(uint16_t revision);
 } side_pages_config_t;
 
 /* side_display builder; context is a side_pages_config_t that must outlive
@@ -63,6 +66,8 @@ cluster_display_view_t side_pages_current_view(void);
 void side_pages_set_center_online(bool online);
 /* How many times the P4 has gone offline since boot. */
 uint32_t side_pages_center_lost_count(void);
+/* The P4 says every screen has the new look ready: fade it in. */
+void side_pages_look_show(uint16_t revision);
 void side_pages_apply_settings(const cluster_left_settings_t *settings);
 void side_pages_update_vehicle(const cluster_vehicle_fast_t *vehicle);
 /* A CLUSTER_MSG_BOOT phase from the P4 (synchronized boot screen). */

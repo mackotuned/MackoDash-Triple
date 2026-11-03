@@ -111,6 +111,33 @@ static atomic_bool panel_lit = ATOMIC_VAR_INIT(false);
 static atomic_bool boot_done = ATOMIC_VAR_INIT(false);
 static atomic_uint_fast8_t wanted_brightness = ATOMIC_VAR_INIT(95U);
 
+/* A new theme, trim or layout: fade the backlight out, switch while dark,
+ * tell the P4 once the face is drawn, and fade in when the P4 says all three
+ * are ready (or after LOOK_SHOW_TIMEOUT_MS on our own). */
+typedef enum {
+    LOOK_IDLE,
+    LOOK_FADING_OUT,
+    LOOK_LOADING, /* switched; waiting for the face to load and draw */
+    LOOK_WAITING, /* ready; waiting for the P4's SHOW */
+    LOOK_FADING_IN,
+} look_state_t;
+#define LOOK_FADE_OUT_MS 220U
+#define LOOK_FADE_IN_MS 450U
+#define LOOK_SETTLE_MS 120   /* frames drawn after the face, before READY */
+#define LOOK_LOAD_TIMEOUT_MS 6000
+#define LOOK_SHOW_TIMEOUT_MS 5000
+#define LOOK_READY_RESEND_MS 400
+static look_state_t look_state = LOOK_IDLE;
+static cluster_left_settings_t look_next;
+static uint16_t look_revision;
+static int64_t look_state_us;
+static int64_t look_ready_sent_us;
+static int32_t backlight_shown = 95;
+static atomic_int look_show_request = ATOMIC_VAR_INIT(-1);
+static uint8_t applied_theme = 0xFFU, applied_trim = 0xFFU;
+static bool applied_swap;
+static lv_timer_t *look_timer;
+
 /* Civic EK replaces every page with its gauge; the trim's face comes from
  * the SD card (or the P4) through config->load_theme_file on a worker task,
  * which loads again whenever the trim changes. */
@@ -124,6 +151,8 @@ static bool civic_active;
 static uint8_t civic_face = CIVIC_TRIM_NONE;
 static atomic_bool civic_wanted = ATOMIC_VAR_INIT(false);
 static atomic_uint_fast8_t civic_face_wanted = ATOMIC_VAR_INIT(0U);
+/* The face the loader last put up, for the look switch to wait on. */
+static atomic_uint_fast8_t civic_face_loaded = ATOMIC_VAR_INIT(0xFFU);
 #define CIVIC_FACE_SWAPPED 0x10U
 static TaskHandle_t civic_loader;
 
@@ -133,9 +162,11 @@ static lv_obj_t *audi_screen;
 static bool audi_active;
 static atomic_bool audi_wanted = ATOMIC_VAR_INIT(false);
 static TaskHandle_t audi_loader;
+static atomic_bool audi_face_loaded = ATOMIC_VAR_INIT(false);
 
 static void boot_cover_create(void);
 static void boot_tick(lv_timer_t *timer);
+static void look_tick(lv_timer_t *timer);
 
 uint32_t side_pages_center_lost_count(void)
 {
@@ -251,6 +282,7 @@ void side_pages_create(lv_obj_t *screen, void *context)
     boot_cover_create();
     boot_state_us = esp_timer_get_time();
     boot_timer = lv_timer_create(boot_tick, 20, NULL);
+    look_timer = lv_timer_create(look_tick, 40, NULL);
 }
 
 static void boot_cover_create(void)
@@ -475,6 +507,7 @@ static void civic_loader_task(void *argument)
         civic_page_set_face(face);
         side_display_unlock();
         loaded = wanted;
+        atomic_store_explicit(&civic_face_loaded, loaded, memory_order_release);
     }
 }
 
@@ -525,6 +558,7 @@ static void audi_loader_task(void *argument)
         audi_page_set_face(face);
         side_display_unlock();
         loaded = true;
+        atomic_store_explicit(&audi_face_loaded, true, memory_order_release);
     }
 }
 
@@ -542,6 +576,93 @@ static void set_audi_locked(bool active)
     lv_screen_load(active ? audi_screen : civic_active ? civic_screen : screens[page]);
 }
 
+static void backlight_step(void *unused, int32_t percent)
+{
+    (void)unused;
+    backlight_shown = percent;
+    ESP_ERROR_CHECK_WITHOUT_ABORT(side_display_set_brightness((uint8_t)percent));
+}
+
+static void backlight_fade(int32_t to, uint32_t ms, lv_anim_completed_cb_t done)
+{
+    lv_anim_delete(&look_state, backlight_step);
+    lv_anim_t fade;
+    lv_anim_init(&fade);
+    lv_anim_set_var(&fade, &look_state);
+    lv_anim_set_values(&fade, backlight_shown, to);
+    lv_anim_set_duration(&fade, ms);
+    lv_anim_set_path_cb(&fade, lv_anim_path_ease_in_out);
+    lv_anim_set_exec_cb(&fade, backlight_step);
+    lv_anim_set_completed_cb(&fade, done);
+    lv_anim_start(&fade);
+}
+
+static void apply_now_locked(const cluster_left_settings_t *settings);
+
+static void look_enter(look_state_t state)
+{
+    look_state = state;
+    look_state_us = esp_timer_get_time();
+}
+
+static void look_dark(lv_anim_t *animation)
+{
+    (void)animation;
+    apply_now_locked(&look_next);
+    look_enter(LOOK_LOADING);
+}
+
+static void look_lit(lv_anim_t *animation)
+{
+    (void)animation;
+    look_enter(LOOK_IDLE);
+}
+
+/* The new look's face is up (or it has none). */
+static bool look_face_ready(void)
+{
+    if (audi_active) return atomic_load_explicit(&audi_face_loaded, memory_order_acquire);
+    if (civic_active) {
+        return atomic_load_explicit(&civic_face_loaded, memory_order_acquire) ==
+               atomic_load_explicit(&civic_face_wanted, memory_order_acquire);
+    }
+    return true;
+}
+
+static void look_tick(lv_timer_t *timer)
+{
+    (void)timer;
+    const int64_t now = esp_timer_get_time();
+    const int64_t elapsed_ms = (now - look_state_us) / 1000;
+    const int request = atomic_exchange_explicit(&look_show_request, -1, memory_order_acq_rel);
+    switch (look_state) {
+    case LOOK_LOADING:
+        if ((look_face_ready() && elapsed_ms >= LOOK_SETTLE_MS) || elapsed_ms >= LOOK_LOAD_TIMEOUT_MS) {
+            look_enter(LOOK_WAITING);
+            look_ready_sent_us = 0;
+        }
+        break;
+    case LOOK_WAITING:
+        if (request == look_revision || elapsed_ms >= LOOK_SHOW_TIMEOUT_MS) {
+            look_enter(LOOK_FADING_IN);
+            backlight_fade((int32_t)atomic_load_explicit(&wanted_brightness, memory_order_acquire),
+                           LOOK_FADE_IN_MS, look_lit);
+        } else if (config->look_ready && now - look_ready_sent_us >= LOOK_READY_RESEND_MS * 1000LL) {
+            /* Repeated: a broadcast can be lost, and the P4 counts it once. */
+            look_ready_sent_us = now;
+            config->look_ready(look_revision);
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+void side_pages_look_show(uint16_t revision)
+{
+    atomic_store_explicit(&look_show_request, (int)revision, memory_order_release);
+}
+
 void side_pages_apply_settings(const cluster_left_settings_t *settings)
 {
     atomic_store_explicit(&wanted_brightness,
@@ -549,16 +670,44 @@ void side_pages_apply_settings(const cluster_left_settings_t *settings)
                               ? settings->right_brightness
                               : settings->brightness,
                           memory_order_release);
-    /* The backlight stays off until the boot screen. */
-    if (atomic_load_explicit(&panel_lit, memory_order_acquire)) {
-        ESP_ERROR_CHECK_WITHOUT_ABORT(side_display_set_brightness(
-            (uint8_t)atomic_load_explicit(&wanted_brightness,
-                                          memory_order_acquire)));
+    /* The backlight stays off until the boot screen, and a look switch
+     * drives it itself. */
+    if (atomic_load_explicit(&panel_lit, memory_order_acquire) && look_state == LOOK_IDLE) {
+        backlight_shown = (int32_t)atomic_load_explicit(&wanted_brightness, memory_order_acquire);
+        ESP_ERROR_CHECK_WITHOUT_ABORT(side_display_set_brightness((uint8_t)backlight_shown));
     }
     if (settings_applied && settings->revision == applied_revision) return;
     if (side_display_lock(LOCK_TIMEOUT_MS) != ESP_OK) return;
     settings_applied = true;
     applied_revision = settings->revision;
+    const bool look_changed = applied_theme != 0xFFU &&
+        (settings->theme != applied_theme || settings->civic_trim != applied_trim ||
+         settings->civic_swap != applied_swap);
+    if (look_state == LOOK_FADING_OUT) {
+        look_next = *settings; /* the newest, applied once dark */
+        look_revision = look_changed ? settings->revision : look_revision;
+    } else if (look_changed && atomic_load_explicit(&boot_done, memory_order_acquire) &&
+               atomic_load_explicit(&panel_lit, memory_order_acquire)) {
+        look_next = *settings;
+        look_revision = settings->revision;
+        if (look_state == LOOK_IDLE || look_state == LOOK_FADING_IN) {
+            look_enter(LOOK_FADING_OUT);
+            backlight_fade(0, LOOK_FADE_OUT_MS, look_dark);
+        } else {
+            apply_now_locked(settings); /* already dark: switch again */
+            look_enter(LOOK_LOADING);
+        }
+    } else {
+        apply_now_locked(settings);
+    }
+    side_display_unlock();
+}
+
+static void apply_now_locked(const cluster_left_settings_t *settings)
+{
+    applied_theme = settings->theme;
+    applied_trim = settings->civic_trim;
+    applied_swap = settings->civic_swap;
     const bool graphite = settings->theme == CLUSTER_THEME_GRAPHITE;
     if (side_image_set_boost(settings->side_boost)) {
         side_palette_refresh();
@@ -583,7 +732,6 @@ void side_pages_apply_settings(const cluster_left_settings_t *settings)
     side_speedometer_set_graphite(graphite);
     side_speedometer_set_accent(settings->tach_rgb);
     update_offline_locked();
-    side_display_unlock();
 }
 
 /* Built on the top layer so it covers whichever page is loaded. */
