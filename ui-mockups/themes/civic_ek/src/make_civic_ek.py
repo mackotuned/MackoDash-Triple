@@ -81,12 +81,15 @@ TRIMS = {
                   band=None, red=(222, 36, 30), ink=(240, 240, 236), needle=(120, 226, 60),
                   accent=(120, 226, 60), hatch=(246, 178, 26),
                   tach_max=11, red_from=9000, speedo_max=160, badge="spoon"),
-    # From photos of the Mugen EK cluster: white faces and black print, the
-    # Type R's 10k layout with the hatched block from 8,200 to 9,000 and the
-    # red band from 9,000, red-orange needles, the Mugen badge on the speedo.
-    "mugen": dict(name="Mugen", style="classic", face=((248, 248, 244), (226, 226, 222)), texture="grain",
+    # From photos of the Mugen EK cluster: white faces and black print on the
+    # Si's layout (ticks, comb fuel/temp, red band and hatch), the hatched
+    # block from 8,300 to 9,000 and the red band from 9,000 to 10, a km/h
+    # speedo to 240 with km/h over the trip, red-orange needles, the Mugen
+    # Power logo (src/logos/mugen.png) at the bottom of the speedo.
+    "mugen": dict(name="Mugen", style="si", face=((248, 248, 244), (226, 226, 222)), texture="grain",
                   band=None, red=(226, 40, 30), ink=(24, 24, 26), needle=(240, 74, 34),
-                  tach_max=10, red_from=9000, speedo_max=160, badge="mugen", hatch_k=(8.2, 9.0)),
+                  tach_max=10, red_from=9000, hatch_rpm=(8300, 9000), band_end=10150,
+                  speedo_max=240, speedo_kmh=True, badge="mugen"),
 }
 
 MICRO = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "Windows", "Fonts",
@@ -721,7 +724,7 @@ def fuel_temp(t, folder, layout):
     else:
         f.ink(t["ink"], pump)
         f.ink(t["ink"], coolant)
-    if t["style"] == "si":  # the Si logo at the top, between the scales
+    if t.get("badge") == "si":  # the Si logo at the top, between the scales
         logo_file(f, "si", (240, 84), 84, SI_RED)
     for hub, dx in ((fuel_c, 22), (temp_c, -22)):
         f.screw((hub[0] + dx, hub[1] - 50), 5)
@@ -823,7 +826,7 @@ def logo_file(f, kind, xy, width, tint=None):
 
 def badge(f, kind, xy):
     """The trim's badge: its logo file, else the lettering recreated in print."""
-    if logo_file(f, kind, xy, {"si": 58, "type_r": 112, "spoon": 118, "mugen": 70}[kind]):
+    if logo_file(f, kind, xy, {"si": 58, "type_r": 112, "spoon": 118, "mugen": 104}[kind]):
         return
     x, y = xy
     if kind == "si":  # EM1 badge: bold italic S in silver, the i in red
@@ -1031,13 +1034,51 @@ def si_speedo(t, folder, layout):
     speedo_preview(out, t, folder, 234, 50, deg(45), 13)
 
 
+def kmh_speedo(t, folder, layout):
+    """A km/h speedo on the Si layout (the Mugen): a tick every 5 km/h to the
+    top, numbers every 20, km/h over the trip window, the badge below."""
+    f = Face(480, t)
+    c, top = f.c, t["speedo_max"]
+    deg = lambda kmh: angle(kmh, top, SPEEDO_SWEEP)
+    for kmh in range(0, top + 1, 5):
+        if kmh % 20 == 0:
+            f.tick(c, 241, 222, deg(kmh), 5, t["ink"])
+        elif kmh % 10 == 0:
+            f.tick(c, 241, 227, deg(kmh), 3.2, t["ink"])
+        else:
+            f.tick(c, 241, 233, deg(kmh), 1.8, t["ink"])
+    for kmh in range(20, top + 1, 20):
+        f.numeral(str(kmh), 38 * 0.62, deg(kmh), (240, 240), 222, 3, t["ink"],
+                  0.74 if kmh < 100 else 0.6)
+    f.numeral("0", 38 * 0.62, deg(0) - SI_ZERO_PAST, (240, 240), 228, 0, t["ink"])
+    # over the trip window (240 x 161 in 480 px), as on the Mugen face
+    f.stamp(t["ink"], f.glyph("km/h", 15, 0.95), (240, 146))
+    speedo_counters(f)
+    badge(f, t["badge"], (240, 386))
+    for x in (167, 313):
+        f.screw((x, 237), 7)
+    f.hub((240, 240), 36)
+    out = f.save(folder, "speedo_480.png")
+    # The firmware's range is in mph: 240 km/h is 149.1 mph.
+    layout["speedo"] = dict(center=[240, 240], sweep_deg=list(SPEEDO_SWEEP), range=[0, top], unit="km/h",
+                            range_mph=[0, round(top * 0.621371, 1)], needle_length=234, needle_tail=50)
+    speedo_preview(out, t, folder, 234, 50, deg(72), 13)
+
+
+def speedo_for(t):
+    """The speedo drawing for a trim's style."""
+    if t.get("speedo_kmh"):
+        return kmh_speedo
+    return {"classic": classic_speedo, "si": si_speedo}.get(t["style"], speedometer)
+
+
 def si_tach(t, folder, layout):
     """The US Si tach: 0 to 9, a tick every 250 rpm, a thin solid red arc at
     the rim from the redline, a hatched red zone inside it, 8 and 9 in red."""
     f = Face(800, t)
     c, top = f.c, t["tach_max"] * 1000
     deg = lambda rpm: angle(rpm, top, TACH_SWEEP)
-    red, band_end = t["red_from"], top + 600
+    red, band_end = t["red_from"], t.get("band_end", top + 600)
     for rpm in range(0, red, 100):
         if rpm % 1000 == 0:
             f.tick(c, 401, 374, deg(rpm), 7, t["ink"])
@@ -1054,7 +1095,7 @@ def si_tach(t, folder, layout):
     # above the redline down to 9,500.
     hatch = Image.new("L", f.img.size, 0)
     r_out, r_in, steps = 278, 172, 60
-    rpm0, rpm1 = red - 250, red + 1500
+    rpm0, rpm1 = t.get("hatch_rpm", (red - 250, red + 1500))
     outer = [polar((400, 400), r_out, deg(rpm0 + (rpm1 - rpm0) * i / steps)) for i in range(steps + 1)]
     inner = [polar((400, 400), r_in, deg(rpm1 - (rpm1 - rpm0) * i / steps)) for i in range(steps + 1)]
     ImageDraw.Draw(hatch).polygon([(f.s(x), f.s(y)) for x, y in outer + inner], fill=255)
@@ -1091,7 +1132,7 @@ def build_swapped(t, folder):
     """Speedo at 800 for the centre, tach at 480 for the left."""
     global SS
     tach_fn = {"classic": classic_tach, "spoon": spoon_tach, "si": si_tach}.get(t["style"], tachometer)
-    speedo_fn = {"classic": classic_speedo, "si": si_speedo}.get(t["style"], speedometer)
+    speedo_fn = speedo_for(t)
     passes = (
         (800, 480, tach_fn, {"tach_800.png": "tach_480.png",
                              "tach_800_preview.png": "tach_480_preview.png"}),
@@ -1122,7 +1163,7 @@ def build(key):
         speedometer(t, folder, layout)
     elif t["style"] == "si":
         si_tach(t, folder, layout)
-        si_speedo(t, folder, layout)
+        speedo_for(t)(t, folder, layout)
     else:
         tachometer(t, folder, layout)
         speedometer(t, folder, layout)

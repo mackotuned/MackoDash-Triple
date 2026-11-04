@@ -8,16 +8,16 @@
       400
     ],
     "sweep_deg": [
-      -130,
-      130
+      -125,
+      125
     ],
     "range": [
       0,
       10000
     ],
     "red_from": 9000,
-    "needle_length": 364,
-    "needle_tail": 44,
+    "needle_length": 390,
+    "needle_tail": 80,
     "odometer_box": [
       267,
       494,
@@ -39,15 +39,20 @@
       240
     ],
     "sweep_deg": [
-      -130,
-      130
+      -128,
+      128
     ],
     "range": [
       0,
-      160
+      240
     ],
-    "needle_length": 218,
-    "needle_tail": 30
+    "unit": "km/h",
+    "range_mph": [
+      0,
+      149.1
+    ],
+    "needle_length": 234,
+    "needle_tail": 50
   },
   "fuel": {
     "center": [
