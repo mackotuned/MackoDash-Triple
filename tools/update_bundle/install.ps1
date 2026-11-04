@@ -60,7 +60,9 @@ if (Test-Path "firmware\mackodash.apk") {
 
 Install right right.bin
 Install left left.bin
-Install knob knob.bin
+# A knob that's off or out of range shouldn't stop the others either.
+try { Install knob knob.bin }
+catch { Write-Host ""; Write-Host "Knob skipped: $_ (turn it on and run again)" -ForegroundColor Yellow }
 # An offline climate node shouldn't stop the centre from updating.
 try { Install climate climate.bin }
 catch { Write-Host ""; Write-Host "Climate node skipped: $_ (power-cycle it and run again)" -ForegroundColor Yellow }

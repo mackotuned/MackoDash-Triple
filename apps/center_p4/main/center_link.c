@@ -383,12 +383,14 @@ static void handle_knob_command(const cluster_frame_view_t *view)
         if (command.target == 0U && command.value >= 0 &&
             command.value < CLUSTER_KNOB_THEME_STOP_COUNT) {
             const int stop = (int)command.value;
-            const bool civic = stop >= CLUSTER_KNOB_THEME_STOP_CIVIC_EK &&
-                               stop < CLUSTER_KNOB_THEME_STOP_AUDI_B6;
+            const bool mugen = stop == CLUSTER_KNOB_THEME_STOP_MUGEN;
+            const bool civic = mugen || (stop >= CLUSTER_KNOB_THEME_STOP_CIVIC_EK &&
+                                         stop < CLUSTER_KNOB_THEME_STOP_AUDI_B6);
             ESP_ERROR_CHECK_WITHOUT_ABORT(settings_service_set_theme(
                 stop == CLUSTER_KNOB_THEME_STOP_AUDI_B6 ? CLUSTER_THEME_AUDI_B6
                 : civic ? CLUSTER_THEME_CIVIC_EK : (uint8_t)stop,
-                civic ? (uint8_t)(stop - CLUSTER_KNOB_THEME_STOP_CIVIC_EK) : 0U,
+                mugen ? (uint8_t)CLUSTER_CIVIC_TRIM_MUGEN
+                : civic ? (uint8_t)(stop - CLUSTER_KNOB_THEME_STOP_CIVIC_EK) : 0U,
                 confirmed));
             return;
         }

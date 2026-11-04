@@ -463,6 +463,8 @@ THEME_STOPS = [
     ("ek_spoon", "EK SPOON", "civic_ek/spoon/tach_800_preview.png"),
     ("ek_rd1", "EK RD1", "civic_ek/rd1/tach_800_preview.png"),
     ("audi_b6", "AUDI B6", "audi_b6/tach_480_preview.png"),
+    # After Audi B6 so the older stops keep their numbers on the wire.
+    ("ek_mugen", "EK MUGEN", "civic_ek/mugen/tach_800_preview.png"),
 ]
 THUMB_D, THUMB_Y = 96, 96
 

@@ -7,7 +7,7 @@
 extern "C" {
 #endif
 
-/* Civic EK SD theme: one layout in five trims (cluster_civic_trim_t order).
+/* Civic EK SD theme: one layout in six trims (cluster_civic_trim_t order).
  * Each trim's faces are in sd_themes/<folder>/; the numbers below are its
  * ui-mockups/themes/civic_ek/<trim>/layout.json (degrees clockwise from 12).
  * The art is made by ui-mockups/themes/civic_ek/src/make_civic_ek.py. */
@@ -27,7 +27,7 @@ typedef struct {
     bool unleaded_label;
 } civic_ek_trim_t;
 
-#define CIVIC_EK_TRIM_COUNT 5U
+#define CIVIC_EK_TRIM_COUNT 6U
 
 static const civic_ek_trim_t civic_ek_trims[CIVIC_EK_TRIM_COUNT] = {
     /* EX: white needles, 8k tach, 120 mph short of the band's end (at 110
@@ -48,6 +48,11 @@ static const civic_ek_trim_t civic_ek_trims[CIVIC_EK_TRIM_COUNT] = {
     /* RD1: the EX with orange bands */
     {"civic_ek_rd1", 0xEEEEEAU, 8000.0f, -125.0f, 250.0f, 390.0f, 80.0f,
      120.0f, -128.0f, 238.0f, 234.0f, 50.0f, 7U, 265, 704, 22, 14, true},
+    /* Mugen: white Si-layout faces, red-orange needles, 10k tach; the speedo
+     * is printed in km/h to 240, which is 149.1 mph, so the needle reads
+     * true km/h whatever the units; no lamp, no UNLEADED print */
+    {"civic_ek_mugen", 0xF04A22U, 10000.0f, -125.0f, 250.0f, 390.0f, 80.0f,
+     149.13f, -128.0f, 256.0f, 234.0f, 50.0f, 7U, 0, 0, 0, 0, false},
 };
 
 static inline const civic_ek_trim_t *civic_ek_trim(uint8_t trim)

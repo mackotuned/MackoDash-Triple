@@ -115,7 +115,9 @@ typedef enum {
  * Classic, Graphite, the trims in cluster_civic_trim_t order, Audi B6. */
 #define CLUSTER_KNOB_THEME_STOP_CIVIC_EK 2
 #define CLUSTER_KNOB_THEME_STOP_AUDI_B6 7
-#define CLUSTER_KNOB_THEME_STOP_COUNT 8
+/* After Audi B6 so a knob from before it keeps the other stops' meaning. */
+#define CLUSTER_KNOB_THEME_STOP_MUGEN 8
+#define CLUSTER_KNOB_THEME_STOP_COUNT 9
 
 typedef enum {
     CLUSTER_DISPLAY_LEFT = 0,

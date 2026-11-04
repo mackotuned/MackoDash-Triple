@@ -83,12 +83,12 @@ TRIMS = {
                   tach_max=11, red_from=9000, speedo_max=160, badge="spoon"),
     # From photos of the Mugen EK cluster: white faces and black print on the
     # Si's layout (ticks, comb fuel/temp, red band and hatch), the hatched
-    # block from 8,300 to 9,000 and the red band from 9,000 to 10, a km/h
+    # zone from 8,300 to 10,000 and the red band from 9,000 to 10, a km/h
     # speedo to 240 with km/h over the trip, red-orange needles, the Mugen
     # Power logo (src/logos/mugen.png) at the bottom of the speedo.
     "mugen": dict(name="Mugen", style="si", face=((248, 248, 244), (226, 226, 222)), texture="grain",
                   band=None, red=(226, 40, 30), ink=(24, 24, 26), needle=(240, 74, 34),
-                  tach_max=10, red_from=9000, hatch_rpm=(8300, 9000), band_end=10150,
+                  tach_max=10, red_from=9000, hatch_rpm=(8300, 9850), band_end=10150,
                   speedo_max=240, speedo_kmh=True, badge="mugen"),
 }
 

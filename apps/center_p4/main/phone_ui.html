@@ -944,7 +944,7 @@ var MODE_ICONS = (function () {
 var THEMES = [
   ['Classic', 'EK SiR · needle gauges', { bg: '#070708', face: '#141417', acc: '#e4002b', ink: '#f4f4f2', track: '#26262b', warn: '#e4002b', needle: true }],
   ['Graphite', 'Modern · ice blue arcs', { bg: '#090a0c', face: '#15181c', acc: '#5ec8f2', ink: '#eef0f2', track: '#262a30', warn: '#ff564a', font: '300' }],
-  ['Civic EK', 'Stock EK · EX, Si, Type R, Spoon, RD1 · from SD', { bg: '#070708', face: '#38383c', acc: '#f2f2ee', ink: '#f2f2ee', track: '#6063ac', warn: '#e2563a', needle: true }],
+  ['Civic EK', 'Stock EK · EX, Si, Type R, Spoon, RD1, Mugen · from SD', { bg: '#070708', face: '#38383c', acc: '#f2f2ee', ink: '#f2f2ee', track: '#6063ac', warn: '#e2563a', needle: true }],
   ['Audi B6', 'A4 B6 · red DIS in the centre · from SD', { bg: '#070708', face: '#0c0c0d', acc: '#ff3042', ink: '#f0f0ec', track: '#3a080b', warn: '#ee241e', pointer: '#ff3042', needle: true }]
 ];
 // Classic preview: analog tach with ticks, numerals, red redline and a needle.
@@ -1788,7 +1788,8 @@ var CIVIC_TRIMS = [
   ['Si', { bg: '#070708', face: '#151517', acc: '#ececE7', ink: '#ececE7', track: '#2a2a2e', warn: '#e81e1e', pointer: '#ec5c28' }],
   ['Type R', { bg: '#070708', face: '#151517', acc: '#ececE7', ink: '#ececE7', track: '#2a2a2e', warn: '#e81e1e', pointer: '#ffcc00' }],
   ['Spoon', { bg: '#070708', face: '#34405a', acc: '#78e23c', ink: '#f0f0ec', track: '#2a3448', warn: '#de241e', pointer: '#78e23c' }],
-  ['RD1', { bg: '#070708', face: '#38383c', acc: '#f2f2ee', ink: '#f2f2ee', track: '#ec5c24', warn: '#ce1e1e', pointer: '#eeeeea' }]
+  ['RD1', { bg: '#070708', face: '#38383c', acc: '#f2f2ee', ink: '#f2f2ee', track: '#ec5c24', warn: '#ce1e1e', pointer: '#eeeeea' }],
+  ['Mugen', { bg: '#070708', face: '#f4f4f0', acc: '#18181a', ink: '#18181a', track: '#c9c9c4', warn: '#e2281e', pointer: '#f04a22' }]
 ];
 function civicTrimLook() {
   var trim = S.settings ? Number(getPath(S.settings, 'screenLayout.civicTrim')) : 0;
