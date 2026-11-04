@@ -1,0 +1,84 @@
+{
+  "note": "angles in degrees clockwise from 12 o'clock",
+  "trim": "Mugen",
+  "needle_rgb": "F04A22",
+  "tach": {
+    "center": [
+      400,
+      400
+    ],
+    "sweep_deg": [
+      -130,
+      130
+    ],
+    "range": [
+      0,
+      10000
+    ],
+    "red_from": 9000,
+    "needle_length": 364,
+    "needle_tail": 44,
+    "odometer_box": [
+      267,
+      494,
+      533,
+      540
+    ],
+    "odometer_cells": 7,
+    "trip_box": [
+      288,
+      268,
+      512,
+      318
+    ],
+    "trip_cells": 4
+  },
+  "speedo": {
+    "center": [
+      240,
+      240
+    ],
+    "sweep_deg": [
+      -130,
+      130
+    ],
+    "range": [
+      0,
+      160
+    ],
+    "needle_length": 218,
+    "needle_tail": 30
+  },
+  "fuel": {
+    "center": [
+      62,
+      240
+    ],
+    "sweep_deg": [
+      34,
+      146
+    ],
+    "range": [
+      0,
+      100
+    ],
+    "needle_length": 128,
+    "needle_tail": 24
+  },
+  "temp": {
+    "center": [
+      418,
+      240
+    ],
+    "sweep_deg": [
+      -34,
+      -146
+    ],
+    "range": [
+      0,
+      100
+    ],
+    "needle_length": 128,
+    "needle_tail": 24
+  }
+}

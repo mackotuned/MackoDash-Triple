@@ -81,6 +81,12 @@ TRIMS = {
                   band=None, red=(222, 36, 30), ink=(240, 240, 236), needle=(120, 226, 60),
                   accent=(120, 226, 60), hatch=(246, 178, 26),
                   tach_max=11, red_from=9000, speedo_max=160, badge="spoon"),
+    # From photos of the Mugen EK cluster: white faces and black print, the
+    # Type R's 10k layout with the hatched block from 8,200 to 9,000 and the
+    # red band from 9,000, red-orange needles, the Mugen badge on the speedo.
+    "mugen": dict(name="Mugen", style="classic", face=((248, 248, 244), (226, 226, 222)), texture="grain",
+                  band=None, red=(226, 40, 30), ink=(24, 24, 26), needle=(240, 74, 34),
+                  tach_max=10, red_from=9000, speedo_max=160, badge="mugen", hatch_k=(8.2, 9.0)),
 }
 
 MICRO = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "Windows", "Fonts",
@@ -762,8 +768,11 @@ def classic_tach(t, folder, layout):
     hatch = Image.new("L", f.img.size, 0)
     hd = ImageDraw.Draw(hatch)
     steps = 120
-    a0 = deg(red_k - 0.22)
-    a1 = a0 + (CLASSIC_SWEEP[1] - CLASSIC_SWEEP[0]) * 1.58 / 9  # Classic: 1.58k of a 9k sweep
+    if "hatch_k" in t:  # a trim's own block, in thousands of rpm
+        a0, a1 = deg(t["hatch_k"][0]), deg(t["hatch_k"][1])
+    else:
+        a0 = deg(red_k - 0.22)
+        a1 = a0 + (CLASSIC_SWEEP[1] - CLASSIC_SWEEP[0]) * 1.58 / 9  # Classic: 1.58k of a 9k sweep
     outer = [polar(c, f.s(238 * k), a0 + (a1 - a0) * i / steps) for i in range(steps + 1)]
     inner = [polar(c, f.s(178 * k), a1 - (a1 - a0) * i / steps) for i in range(steps + 1)]
     hd.polygon(outer + inner, fill=255)
@@ -814,7 +823,7 @@ def logo_file(f, kind, xy, width, tint=None):
 
 def badge(f, kind, xy):
     """The trim's badge: its logo file, else the lettering recreated in print."""
-    if logo_file(f, kind, xy, {"si": 58, "type_r": 112, "spoon": 118}[kind]):
+    if logo_file(f, kind, xy, {"si": 58, "type_r": 112, "spoon": 118, "mugen": 70}[kind]):
         return
     x, y = xy
     if kind == "si":  # EM1 badge: bold italic S in silver, the i in red
@@ -831,6 +840,14 @@ def badge(f, kind, xy):
         f.stamp(CLASSIC_RED, r_mask, (x + w / 2 - r_mask.width / SS / 2, y - 1))
         f.ink(CLASSIC_RED, lambda d: d.polygon([(f.s(x - w / 2 + 4), f.s(y + 15)), (f.s(x + w / 2 + 2), f.s(y + 15)),
                                                 (f.s(x + w / 2), f.s(y + 18)), (f.s(x - w / 2 + 2), f.s(y + 18))], fill=255))
+    elif kind == "mugen":  # 無限 in bold, MUGEN small beneath, in the face's ink
+        kanji = ImageFont.truetype("C:/Windows/Fonts/YuGothB.ttc", int(f.s(34)))
+        size = (int(f.s(96)), int(f.s(46)))
+        m = Image.new("L", size, 0)
+        ImageDraw.Draw(m).text((size[0] / 2, size[1] / 2), "無限", font=kanji, fill=255, anchor="mm")
+        m = m.transform(m.size, Image.AFFINE, (1, 0.18, -size[1] * 0.09, 0, 1, 0), Image.BICUBIC)
+        f.stamp(f.t["ink"], m, (x, y - 6))
+        f.stamp(f.t["ink"], f.glyph("MUGEN", 10, 1.0, 0.1, BLACK), (x, y + 20))
     elif kind == "spoon":  # SPOON wordmark, long underline, small SPORTS
         word = f.glyph("SPOON", 20, 1.0, 0.0, BLACK)
         ww = word.width / SS
