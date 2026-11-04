@@ -454,6 +454,7 @@ static void receive_task(void *argument)
                 continue;
             }
             air_link_store(&state);
+            settings_service_stream_now();
             /* The knob and the left display show live pressures; relay the
              * report unchanged. */
             ESP_ERROR_CHECK_WITHOUT_ABORT(cluster_wireless_send(

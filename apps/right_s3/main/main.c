@@ -15,10 +15,17 @@
 #define AIR_STATE_PERIOD_MS 100U
 /* A remote movement command is released unless the sender repeats it. */
 #define REMOTE_COMMAND_TIMEOUT_US 500000LL
+/* The gateway closes the valves 250 ms after a command; the app repeats a
+ * held move every 200 ms plus the request's own time, so the valves could
+ * shut between repeats. Re-sending the held move this often keeps a hold
+ * smooth. */
+#define REMOTE_COMMAND_REFRESH_US 150000LL
 
 static const char *TAG = "triple_right";
 static bool remote_command_active;
 static int64_t remote_command_deadline_us;
+static air_ride_command_t remote_command;
+static int64_t remote_command_sent_us;
 
 static uint8_t target_for_air_command(cluster_air_ride_command_code_t command)
 {
@@ -143,6 +150,8 @@ static void handle_air_command(const cluster_frame_view_t *view)
     } else {
         const air_ride_command_t manual = gateway_command(command.code);
         error = air_ride_gateway_command(manual);
+        remote_command = manual;
+        remote_command_sent_us = esp_timer_get_time();
         remote_command_active = manual != AIR_RIDE_RELEASE;
         remote_command_deadline_us =
             esp_timer_get_time() + REMOTE_COMMAND_TIMEOUT_US;
@@ -301,6 +310,10 @@ void app_main(void)
             ESP_ERROR_CHECK_WITHOUT_ABORT(
                 air_ride_gateway_command(AIR_RIDE_RELEASE));
             remote_command_active = false;
+        } else if (remote_command_active &&
+                   now_us - remote_command_sent_us >= REMOTE_COMMAND_REFRESH_US) {
+            remote_command_sent_us = now_us;
+            ESP_ERROR_CHECK_WITHOUT_ABORT(air_ride_gateway_command(remote_command));
         }
         if (now_us - last_state_us >= AIR_STATE_PERIOD_MS * 1000LL) {
             last_state_us = now_us;

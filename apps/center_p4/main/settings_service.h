@@ -46,6 +46,8 @@ esp_err_t settings_service_start(settings_changed_cb_t callback, void *context,
                                  settings_air_command_cb_t air_command_callback,
                                  void *air_context);
 void settings_service_get(cluster_settings_t *settings);
+/* Sends the radio app's live packet now (a fresh Air Ride report). */
+void settings_service_stream_now(void);
 esp_err_t settings_service_set_all_brightness(uint8_t brightness,
                                               bool persist);
 bool settings_service_simulation_enabled(void);

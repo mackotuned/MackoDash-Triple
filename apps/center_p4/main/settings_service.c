@@ -1083,6 +1083,15 @@ static esp_err_t start_http(void)
  * the app refetches /api/settings when it changes. */
 #define APP_STREAM_PORT 3340
 #define APP_STREAM_PERIOD_MS 100
+/* A new Air Ride report goes out at once (see settings_service_stream_now),
+ * but never closer than this to the last packet. */
+#define APP_STREAM_MIN_GAP_MS 30
+static TaskHandle_t app_stream_handle;
+
+void settings_service_stream_now(void)
+{
+    if (app_stream_handle) xTaskNotifyGive(app_stream_handle);
+}
 
 static void app_stream_task(void *argument)
 {
@@ -1101,9 +1110,14 @@ static void app_stream_task(void *argument)
         .sin_addr.s_addr = htonl(0xC0A804FFUL), /* 192.168.4.255 */
     };
     static char packet[1024];
-    TickType_t wake = xTaskGetTickCount();
+    TickType_t last = 0;
     for (;;) {
-        vTaskDelayUntil(&wake, pdMS_TO_TICKS(APP_STREAM_PERIOD_MS));
+        /* Every APP_STREAM_PERIOD_MS, or sooner when bag pressures arrive,
+         * so the app shows them while the bags move. */
+        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(APP_STREAM_PERIOD_MS));
+        const TickType_t since = xTaskGetTickCount() - last;
+        if (since < pdMS_TO_TICKS(APP_STREAM_MIN_GAP_MS)) vTaskDelay(pdMS_TO_TICKS(APP_STREAM_MIN_GAP_MS) - since);
+        last = xTaskGetTickCount();
         /* No station check: the side screens are always joined anyway, and
          * esp_wifi_ap_get_sta_list goes over RPC to the C6, where a timed-out
          * reply makes esp_hosted read a NULL response and panic. */
@@ -1158,7 +1172,7 @@ static void network_task(void *argument)
         if (!dns_server) error = ESP_ERR_NO_MEM;
     }
     if (error == ESP_OK &&
-        xTaskCreate(app_stream_task, "app_stream", 4096, NULL, 4, NULL) != pdPASS) {
+        xTaskCreate(app_stream_task, "app_stream", 4096, NULL, 4, &app_stream_handle) != pdPASS) {
         error = ESP_ERR_NO_MEM;
     }
     if (error == ESP_OK) {
