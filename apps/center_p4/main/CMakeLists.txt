@@ -1,6 +1,6 @@
 idf_component_register(
     SRCS "main.c" "air_link.c" "air_overlay.c" "center_display.c" "climate_overlay.c" "center_link.c"
-         "center_ui.c" "data_service.c" "exhaust_service.c" "ota_service.c" "settings_service.c"
+         "center_ui.c" "data_service.c" "exhaust_service.c" "link_banner.c" "steering_service.c" "ota_service.c" "settings_service.c"
          "theme_service.c" "audi_dis.c" "audi_dis_assets.c" "audi_dis_font_46.c" "audi_dis_font_60.c"
          "simulation.c"
     INCLUDE_DIRS "."

@@ -288,6 +288,11 @@ select option{background:#121214;color:var(--ink)}
 .x-btns{flex:1;display:grid;grid-template-columns:repeat(3,1fr);grid-gap:10px;gap:10px;min-width:0}
 .x-btns .ekb{min-height:0}
 .x-btns .ekb b{font-size:22px}
+.st-ctl{display:flex;align-items:center;gap:8px;margin-top:8px}
+.st-ctl[hidden]{display:none}
+.st-ctl button{height:40px;min-width:44px;padding:0 14px;border:1px solid var(--line2);border-radius:8px;background:#0d0d0f;color:var(--ink);font:700 15px/1 var(--f-disp);letter-spacing:.1em}
+.st-ctl button.go{background:var(--acc);border-color:var(--acc);color:var(--acc-ink)}
+.st-ctl output{min-width:58px;text-align:center;font:700 22px/1 var(--f-disp)}
 @media (orientation:portrait){
   .h-tiles{flex:none;grid-template-columns:1fr 1fr}
   .h-tile b{font-size:68px;margin:6px 0}
@@ -916,6 +921,7 @@ function refreshDerived() { derived.forEach(function (fn) { try { fn(); } catch 
 // Icons
 // ======================================================================
 var I = {
+  wheel: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/><path d="M3.5 10.5l6.2 1M20.5 10.5l-6.2 1M12 14.5V21"/></svg>',
   display: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/><circle cx="12" cy="10.5" r="2.5"/></svg>',
   engine: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 17a8 8 0 1 1 16 0"/><path d="M12 17l4.5-5"/><path d="M6.5 11.5l1 1M12 7v1.5M17.5 11.5l-1 1"/></svg>',
   warnings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.2"/></svg>',
@@ -1420,11 +1426,13 @@ function buildHome(p) {
     h('span', { class: 'h-cd' }, [h('b', { text: 'CLIMATE' }), H.cd, h('span', { class: 'fbars' }, H.bars)]), H.mode, h('span', { class: 'chev', text: '›' })]);
   clim.addEventListener('click', function () { go('climate'); });
   H.exh = buildHomeExhaust();
+  H.st = buildHomeSteering();
   p.appendChild(h('div', { class: 'home' }, [h('div', { class: 'h-head' }, [h('span', { text: 'Air Ride · psi' }), H.airStat]),
-    tiles, h('div', { class: 'h-low' }, [tank, clim]), H.exh]));
+    tiles, h('div', { class: 'h-low' }, [tank, clim]), H.exh, H.st]));
   renderHomeAir();
   renderClimate();
   renderExhaust();
+  renderSteering();
 }
 
 // ======================================================================
@@ -1480,6 +1488,7 @@ function renderExhaust() {
 }
 // 1 Hz on Home and on Settings › Exhaust; nothing elsewhere.
 function exLoop() {
+  stLoop();
   clearTimeout(EX.timer);
   if (S.page !== 'home' && !(S.page === 'settings' && curSub === 'exhaust')) return;
   request('GET', '/api/exhaust', null, 1500).then(function (r) {
@@ -1489,6 +1498,144 @@ function exLoop() {
     renderExhaustSettings();
     EX.timer = setTimeout(exLoop, 1000);
   });
+}
+// ======================================================================
+// Steering pump: the node keeps its own settings; the P4 relays.
+//   GET  /api/steering  {"online","power","mode","running","phase":"waiting"|"delay"|"running",
+//                        "delayLeft","assist","target","holding","manual","parking","highway",
+//                        "fullBelow","minAbove"}
+//   POST /api/steering  any of {"power","mode","manual","parking","highway","fullBelow",
+//                        "minAbove","start":true}
+// ======================================================================
+var ST = { state: null, fails: 0, timer: null, sending: false };
+function stSend(body) {
+  if (ST.sending) return;
+  ST.sending = true;
+  request('POST', '/api/steering', body, 2500).then(function (r) {
+    ST.sending = false;
+    if (!r.ok) toast(r.status === 503 ? 'Steering node offline' : 'Steering change failed', true);
+    stLoop();
+  });
+}
+function buildHomeSteering() {
+  H.stIcon = h('span', { class: 'x-ico', html: I.wheel });
+  H.stState = h('b', { text: 'STEERING --' });
+  H.stNote = h('small');
+  H.stStart = h('button', { class: 'go', text: 'START' });
+  H.stStart.addEventListener('click', function () { stSend({ start: true }); });
+  H.stMinus = h('button', { 'aria-label': 'Less assist', text: '−' });
+  H.stPlus = h('button', { 'aria-label': 'More assist', text: '+' });
+  H.stManual = h('output', { text: '--' });
+  function nudge(d) {
+    var st = ST.state;
+    if (st) stSend({ manual: clamp(Math.round(st.manual / 10) * 10 + d, 0, 100) });
+  }
+  H.stMinus.addEventListener('click', function () { nudge(-10); });
+  H.stPlus.addEventListener('click', function () { nudge(10); });
+  H.stCtl = h('div', { class: 'st-ctl' }, [H.stStart, H.stMinus, H.stManual, H.stPlus]);
+  var names = ['AUTO', 'MANUAL', 'OFF'];
+  H.stBtns = names.map(function (name) {
+    var b = h('button', { class: 'ekb', html: '<i class="led"></i>' }, h('b', { text: name }));
+    b.addEventListener('click', function () {
+      if (name === 'OFF') stSend({ power: false });
+      else stSend({ power: true, mode: name === 'AUTO' ? 'auto' : 'manual' });
+    });
+    b.which = name;
+    return b;
+  });
+  return h('div', { class: 'h-exh' }, [
+    h('div', { class: 'x-stat' }, [H.stIcon, h('div', null, [h('span', { text: 'Steering' }), H.stState, H.stNote, H.stCtl])]),
+    h('div', { class: 'x-btns' }, H.stBtns)]);
+}
+function stCurveText(st) {
+  return st.parking + '% to ' + Math.round(speedOut(st.fullBelow)) + ', ' + st.highway + '% from ' +
+    Math.round(speedOut(st.minAbove)) + ' ' + speedUnit();
+}
+function renderSteering() {
+  if (!H.st) return;
+  var st = ST.state, on = st && st.online;
+  var active = !on ? '' : !st.power ? 'OFF' : st.mode === 'manual' ? 'MANUAL' : 'AUTO';
+  H.stBtns.forEach(function (b) { b.className = 'ekb' + (b.which === active ? ' on' : ''); });
+  H.stState.textContent = !st ? 'STEERING --' : !on ? 'OFFLINE' : !st.power ? 'PUMP OFF'
+    : st.phase === 'waiting' ? 'WAITING' : st.phase === 'delay' ? 'START IN ' + st.delayLeft + ' S'
+    : 'ASSIST ' + st.assist + '%';
+  H.stNote.textContent = !st ? 'Steering node: checking'
+    : !on ? 'Steering node offline'
+    : !st.power ? 'Off · press Auto or Manual'
+    : st.phase === 'waiting' ? 'Waiting for the engine · Start runs it now'
+    : st.phase === 'delay' ? 'Engine running · Start skips the wait'
+    : st.holding ? 'Speed lost · holding assist'
+    : st.mode === 'manual' ? 'Manual' : 'Auto · ' + stCurveText(st);
+  var waiting = on && st.power && st.phase !== 'running';
+  var manual = on && st.power && st.mode === 'manual';
+  H.stCtl.hidden = !(waiting || manual);
+  H.stStart.style.display = waiting ? '' : 'none';
+  [H.stMinus, H.stManual, H.stPlus].forEach(function (el) { el.style.display = manual ? '' : 'none'; });
+  H.stManual.textContent = on ? st.manual + '%' : '--';
+  renderSteeringSettings();
+}
+// 1 Hz on Home and on Settings › Steering; nothing elsewhere.
+function stLoop() {
+  clearTimeout(ST.timer);
+  if (S.page !== 'home' && !(S.page === 'settings' && curSub === 'steering')) return;
+  request('GET', '/api/steering', null, 1500).then(function (r) {
+    if (r.ok && r.json) { ST.state = r.json; ST.fails = 0; }
+    else if (r.unavailable || ++ST.fails >= 3) ST.state = null;
+    renderSteering();
+    ST.timer = setTimeout(stLoop, 1000);
+  });
+}
+// Settings › Steering: the node's values, changed one step at a time.
+var STS = [];
+function stStepper(field, label, o, hint) {
+  var out = h('output');
+  var minus = h('button', { 'aria-label': 'Decrease ' + label, text: '−' });
+  var plus = h('button', { 'aria-label': 'Increase ' + label, text: '+' });
+  function value() { return ST.state && ST.state.online ? Number(ST.state[field]) : NaN; }
+  function show() {
+    var v = value();
+    if (isNaN(v)) { out.replaceChildren(document.createTextNode('--')); return; }
+    var shown = o.speed ? Math.round(speedOut(v)) : v;
+    out.replaceChildren(document.createTextNode(String(shown)), h('small', { text: o.speed ? ' ' + speedUnit() : '%' }));
+  }
+  function nudge(d) {
+    var v = value();
+    if (isNaN(v)) return;
+    var body = {};
+    if (o.speed) {
+      var shown = Math.round(speedOut(v) / o.step) * o.step + d * o.step;
+      shown = clamp(shown, o.min, o.max);
+      body[field] = Math.round(unitSet().kph ? shown : shown * 1.609344);
+    } else {
+      body[field] = clamp(Math.round(v / o.step) * o.step + d * o.step, 0, 100);
+    }
+    stSend(body);
+  }
+  minus.addEventListener('click', function () { nudge(-1); });
+  plus.addEventListener('click', function () { nudge(1); });
+  STS.push(show);
+  return row(label, hint, h('div', { class: 'stp' }, [minus, out, plus]));
+}
+function buildSteering(p) {
+  H.stSetNote = h('div', { class: 'sub' });
+  p.appendChild(card('Steering pump', [
+    H.stSetNote,
+    stStepper('parking', 'Parking assist', { step: 5 }, 'Assist at and below the low speed'),
+    stStepper('fullBelow', 'Full assist up to', { step: 5, min: 0, max: 100, speed: true }),
+    stStepper('highway', 'Highway assist', { step: 5 }, 'Assist at and above the high speed'),
+    stStepper('minAbove', 'Highway from', { step: 5, min: 10, max: 160, speed: true }),
+    stStepper('manual', 'Manual assist', { step: 5 }, 'Used when Home is set to Manual')
+  ]));
+  p.appendChild(card('How it starts', [h('div', { class: 'sub',
+    text: 'At key-on the pump stays off until the engine runs, then 30 s more. With no RPM signal it stays off until you press Start on Home. If the dash link drops while driving, it holds the last assist for 10 s, then eases to full.' })]));
+  renderSteeringSettings();
+}
+function renderSteeringSettings() {
+  if (!H.stSetNote) return;
+  var st = ST.state;
+  H.stSetNote.textContent = !st ? 'Checking the steering node…' : !st.online ? 'Steering node offline: values show once it reports'
+    : 'Saved on the steering node, so it works the same with the dash off.';
+  STS.forEach(function (fn) { fn(); });
 }
 function renderHomeAir() {
   if (!H.tiles) return;
@@ -2012,7 +2159,7 @@ var SUB_ICON = {
   theme: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="5" cy="12" r="3"/><circle cx="12" cy="12" r="4"/><circle cx="19" cy="12" r="3"/></svg>',
   display: I.display, engine: I.engine, warnings: I.warnings,
   popups: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M7 13h6"/></svg>',
-  airset: I.air, exhaust: I.valveOpen, system: I.system
+  airset: I.air, exhaust: I.valveOpen, steering: I.wheel, system: I.system
 };
 var SUBS = [
   ['theme', 'Theme & screens', 'Dash theme and what each screen shows', buildTheme],
@@ -2022,6 +2169,7 @@ var SUBS = [
   ['popups', 'Dash pop-ups', 'What the center shows when you change things', buildPopups],
   ['airset', 'Air Ride setup', 'Compressor and presets', buildAirSetup],
   ['exhaust', 'Exhaust', 'Valve at startup, dynamic rules, remote buttons', buildExhaust],
+  ['steering', 'Steering pump', 'Assist by speed, manual level', buildSteering],
   ['system', 'Vehicle & system', 'Odometer, CAN source, logging, updates, reset', function (p) { buildOdometer(p); buildSystem(p); }]
 ];
 var subEls = {}, subBtns = {}, setEl = null, curSub = null;

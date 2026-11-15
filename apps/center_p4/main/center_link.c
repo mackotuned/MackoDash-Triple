@@ -1,5 +1,6 @@
 #include "center_link.h"
 #include "exhaust_service.h"
+#include "steering_service.h"
 
 #include <inttypes.h>
 #include <stdatomic.h>
@@ -250,6 +251,12 @@ static bool climate_online(cluster_climate_state_t *state)
            esp_timer_get_time() - reported_us < 2000000LL;
 }
 
+bool center_link_climate_online(void)
+{
+    cluster_climate_state_t state;
+    return climate_online(&state);
+}
+
 static esp_err_t web_climate_command(settings_climate_dial_t dial,
                                      uint32_t value)
 {
@@ -443,6 +450,12 @@ static void receive_task(void *argument)
             handle_knob_command(&view);
         } else if (view.type == CLUSTER_MSG_CLIMATE_STATE) {
             handle_climate_state(&view, frame, frame_size);
+        } else if (view.type == CLUSTER_MSG_STEERING_STATE) {
+            cluster_steering_state_t steering;
+            if (cluster_steering_state_decode(view.payload, view.payload_size,
+                                              &steering) == CLUSTER_PROTOCOL_OK) {
+                steering_service_store_state(&steering);
+            }
         } else if (view.type == CLUSTER_MSG_EXHAUST_STATE) {
             cluster_exhaust_state_t exhaust;
             if (cluster_exhaust_state_decode(view.payload, view.payload_size,

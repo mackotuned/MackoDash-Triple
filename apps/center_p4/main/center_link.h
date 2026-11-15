@@ -9,6 +9,9 @@ void center_link_start(void);
  * climate node is offline. Safe from any task. */
 bool center_link_get_climate(cluster_climate_command_t *target);
 
+/* The climate node is reporting. Safe from any task. */
+bool center_link_climate_online(void);
+
 /* The fuel sender voltage the climate node reports; false while the node is
  * offline or reads no sender. Safe from any task. */
 bool center_link_get_fuel_mv(uint16_t *mv);

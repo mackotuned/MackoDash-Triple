@@ -11,6 +11,7 @@
 #include "side_display.h"
 #include "side_link.h"
 #include "side_pages.h"
+#include "steering_link.h"
 
 /* Air Ride reports are relayed by the P4 every 100 ms. */
 #define AIR_STATE_TIMEOUT_US 500000LL
@@ -102,6 +103,18 @@ static void exhaust_state_changed(const cluster_exhaust_state_t *state)
     }
 }
 
+/* The left display is also the steering pump node's gateway. */
+static void steering_state_changed(const cluster_steering_state_t *state)
+{
+    uint8_t payload[CLUSTER_STEERING_STATE_PAYLOAD_SIZE];
+    if (cluster_steering_state_encode(state, payload, sizeof(payload)) ==
+        CLUSTER_PROTOCOL_OK) {
+        cluster_wireless_send_message(CLUSTER_WIRELESS_ROLE_CENTER,
+                                      CLUSTER_MSG_STEERING_STATE, payload,
+                                      sizeof(payload));
+    }
+}
+
 static void handle_message(const cluster_frame_view_t *view)
 {
     switch (view->type) {
@@ -110,6 +123,8 @@ static void handle_message(const cluster_frame_view_t *view)
         if (cluster_vehicle_fast_decode(view->payload, view->payload_size,
                                         &vehicle) == CLUSTER_PROTOCOL_OK) {
             side_pages_update_vehicle(&vehicle);
+            /* Road speed and rpm for the steering node (sent 10 a second). */
+            steering_link_vehicle(&vehicle);
         }
         break;
     }
@@ -180,6 +195,14 @@ static void handle_message(const cluster_frame_view_t *view)
         }
         break;
     }
+    case CLUSTER_MSG_STEERING_COMMAND: {
+        cluster_steering_command_t command;
+        if (cluster_steering_command_decode(view->payload, view->payload_size,
+                                            &command) == CLUSTER_PROTOCOL_OK) {
+            ESP_ERROR_CHECK_WITHOUT_ABORT(steering_link_set(&command));
+        }
+        break;
+    }
     case CLUSTER_MSG_EXHAUST_COMMAND: {
         cluster_exhaust_command_t command;
         if (cluster_exhaust_command_decode(view->payload, view->payload_size,
@@ -196,7 +219,7 @@ static void handle_message(const cluster_frame_view_t *view)
 void app_main(void)
 {
     ESP_LOGI(TAG, "MackoDash Triple left S3 v0.1.0");
-    ESP_LOGI(TAG, "Role: side display and climate gateway");
+    ESP_LOGI(TAG, "Role: side display, climate and steering gateway");
     ESP_LOGI(TAG, "Cluster protocol self-test: %s",
              cluster_protocol_self_test() ? "PASS" : "FAIL");
 
@@ -232,6 +255,7 @@ void app_main(void)
             climate_link_set_exhaust_callback(exhaust_state_changed);
             ESP_ERROR_CHECK_WITHOUT_ABORT(
                 climate_link_start(climate_state_changed, NULL));
+            ESP_ERROR_CHECK_WITHOUT_ABORT(steering_link_start(steering_state_changed));
         }
         size_t frame_size = 0U;
         cluster_frame_view_t view;

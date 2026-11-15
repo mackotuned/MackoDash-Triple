@@ -6,6 +6,7 @@
 #include "center_link.h"
 #include "data_service.h"
 #include "exhaust_service.h"
+#include "link_banner.h"
 #include "cluster_board_config.h"
 #include "cluster_ota.h"
 #include "cluster_protocol.h"
@@ -247,6 +248,9 @@ void app_main(void)
                                 diagnostics.live_data && !simulation_enabled,
                                 now_ms);
             exhaust_service_update(&wireless, now_ms);
+            link_banner_note_rpm(wireless.rpm,
+                                 vehicle_data_channel_valid(wireless.valid_channels,
+                                                            VEHICLE_DATA_RPM));
         }
         center_link_boot_tick();
         if (now_ms - last_status_ms >= STATUS_PERIOD_MS) {

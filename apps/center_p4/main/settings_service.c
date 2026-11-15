@@ -19,6 +19,7 @@
 #include "esp_wifi.h"
 #include "esp_wifi_default.h"
 #include "exhaust_service.h"
+#include "steering_service.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
@@ -1033,7 +1034,7 @@ static esp_err_t start_http(void)
 {
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.stack_size = 8192;
-    config.max_uri_handlers = 30;  /* 14 here, 6 OTA and diagnostics, 2 theme, 4 data, 2 exhaust */
+    config.max_uri_handlers = 32;  /* 14 here, 6 OTA and diagnostics, 2 theme, 4 data, 2 exhaust, 2 steering */
     /* httpd needs max_open_sockets + 3 LWIP sockets, and the DNS server and
      * cluster UDP link hold more. With the default CONFIG_LWIP_MAX_SOCKETS=10,
      * the stock value (7) leaves accept() failing under load. 5 fits; with
@@ -1074,6 +1075,8 @@ static esp_err_t start_http(void)
                         "register data service");
     ESP_RETURN_ON_ERROR(exhaust_service_register(http_server), TAG,
                         "register exhaust service");
+    ESP_RETURN_ON_ERROR(steering_service_register(http_server), TAG,
+                        "steering API");
     return ota_service_register(http_server);
 }
 
@@ -1109,7 +1112,7 @@ static void app_stream_task(void *argument)
         .sin_port = htons(APP_STREAM_PORT),
         .sin_addr.s_addr = htonl(0xC0A804FFUL), /* 192.168.4.255 */
     };
-    static char packet[1024];
+    static char packet[1536];
     TickType_t last = 0;
     for (;;) {
         /* Every APP_STREAM_PERIOD_MS, or sooner when bag pressures arrive,
@@ -1144,6 +1147,8 @@ static void app_stream_task(void *argument)
             (unsigned)climate.target_mode);
         if (length > 0 && length < (int)sizeof(packet)) {
             length += exhaust_service_stream_json(packet + length, sizeof(packet) - length);
+            if (length < (int)sizeof(packet) - 2) packet[length++] = ',';
+            length += steering_service_stream_json(packet + length, sizeof(packet) - length);
         }
         if (length > 0 && length < (int)sizeof(packet) - 1) {
             packet[length++] = ',';

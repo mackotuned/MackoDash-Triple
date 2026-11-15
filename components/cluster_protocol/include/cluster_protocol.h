@@ -40,6 +40,10 @@ extern "C" {
 #define CLUSTER_EXHAUST_PAYLOAD_VERSION 1U
 #define CLUSTER_EXHAUST_COMMAND_PAYLOAD_SIZE 3U
 #define CLUSTER_EXHAUST_STATE_PAYLOAD_SIZE 5U
+#define CLUSTER_STEERING_PAYLOAD_VERSION 1U
+#define CLUSTER_STEERING_COMMAND_PAYLOAD_SIZE 9U
+#define CLUSTER_STEERING_STATE_PAYLOAD_SIZE 15U
+#define CLUSTER_STEERING_KPH_MAX 400U
 
 /* Climate dial positions, matching the Civic control board detents. */
 #define CLUSTER_CLIMATE_FAN_MAX 4U   /* 0 off, 1-4 like the factory knob */
@@ -68,6 +72,8 @@ typedef enum {
      * (see CLUSTER_LOOK_*): */
     CLUSTER_MSG_LOOK_READY = 0x12, /* side to P4: drawn the new look while dark */
     CLUSTER_MSG_LOOK_SHOW = 0x13,  /* P4 to sides: fade the new look in now */
+    CLUSTER_MSG_STEERING_COMMAND = 0x14, /* P4 to the gateway: steering pump settings */
+    CLUSTER_MSG_STEERING_STATE = 0x15,   /* gateway to the P4: steering pump report */
 } cluster_message_type_t;
 
 /* LOOK_READY: [display (cluster_display_target_t), revision lo, revision hi];
@@ -383,6 +389,48 @@ typedef struct {
     uint8_t learn_result; /* cluster_exhaust_learn_result_t of the last learn */
 } cluster_exhaust_state_t;
 
+/* Steering pump settings, P4 to the gateway display (and on to the pump
+ * node, which keeps them). Always the full set; start_now is a one-shot
+ * "Start" that skips the wait for the engine. Assist is percent: 100 is the
+ * most assist (lightest steering). */
+typedef struct {
+    bool power_on;
+    bool manual;
+    bool start_now;
+    uint8_t manual_assist;
+    uint8_t parking_assist;  /* at and below full_below_kph */
+    uint8_t highway_assist;  /* at and above min_above_kph */
+    uint16_t full_below_kph;
+    uint16_t min_above_kph;
+} cluster_steering_command_t;
+
+typedef enum {
+    CLUSTER_STEERING_WAIT_ENGINE = 0, /* held off from key-on until the engine runs */
+    CLUSTER_STEERING_ENGINE_DELAY,    /* engine running, short wait before starting */
+    CLUSTER_STEERING_RUNNING,
+    CLUSTER_STEERING_PHASE_COUNT,
+} cluster_steering_phase_t;
+
+/* Steering pump node report, gateway display to the P4. */
+typedef struct {
+    bool connected;     /* the node reports */
+    bool power_on;      /* wanted on (Off was not pressed) */
+    bool manual;
+    bool running;       /* the pump is switched on now */
+    bool speed_live;    /* road speed is reaching the node */
+    bool holding;       /* speed lost: holding the last assist */
+    uint8_t phase;      /* cluster_steering_phase_t */
+    uint8_t delay_left_s;
+    uint8_t assist;     /* now, percent */
+    uint8_t target;     /* where assist is heading */
+    uint16_t sense_mv;  /* voltage on the controller's knob wire */
+    uint8_t manual_assist;
+    uint8_t parking_assist;
+    uint8_t highway_assist;
+    uint16_t full_below_kph;
+    uint16_t min_above_kph;
+} cluster_steering_state_t;
+
 typedef enum {
     CLUSTER_PROTOCOL_OK = 0,
     CLUSTER_PROTOCOL_INVALID_ARGUMENT,
@@ -521,6 +569,22 @@ cluster_protocol_result_t cluster_exhaust_state_decode(
     const uint8_t *payload,
     size_t payload_size,
     cluster_exhaust_state_t *state);
+cluster_protocol_result_t cluster_steering_command_encode(
+    const cluster_steering_command_t *command,
+    uint8_t *payload,
+    size_t payload_capacity);
+cluster_protocol_result_t cluster_steering_command_decode(
+    const uint8_t *payload,
+    size_t payload_size,
+    cluster_steering_command_t *command);
+cluster_protocol_result_t cluster_steering_state_encode(
+    const cluster_steering_state_t *state,
+    uint8_t *payload,
+    size_t payload_capacity);
+cluster_protocol_result_t cluster_steering_state_decode(
+    const uint8_t *payload,
+    size_t payload_size,
+    cluster_steering_state_t *state);
 
 #ifdef __cplusplus
 }

@@ -24,6 +24,7 @@
 #include "gauge_needle.h"
 #include "hondata_can.h"
 #include "hondata_logger.h"
+#include "link_banner.h"
 #include "odometer.h"
 #include "settings_service.h"
 #include "simulation.h"
@@ -331,6 +332,11 @@ static void apply_settings_locked(void)
     audi_dis_set_active(audi);
     const uint8_t trim = settings.screen_layout.civic_trim;
     const bool swap = settings.screen_layout.civic_swap;
+    /* The link banner sits centred in each face's empty band: on the Civic
+     * speedo between "mph" (ends y 648) and the maintenance lamp (y 690); the
+     * full banner covers the lamp's caption for its first 10 s. */
+    if (civic.active && swap) link_banner_place(0, 646);
+    else link_banner_place(0, LINK_BANNER_Y);
     if (trim != civic.trim_index || swap != civic.swap) {
         /* A new trim or layout: drop the old face and load the new one. */
         civic.trim_index = trim;
@@ -603,6 +609,7 @@ static void status_update(lv_timer_t *timer)
     climate_overlay_update(
         atomic_load_explicit(&climate_view_open, memory_order_acquire));
     rec_badge_update();
+    link_banner_update();
 
     char text[24];
     const uint64_t odometer_tenths_miles =
@@ -987,6 +994,7 @@ static void dial_create(lv_obj_t *screen)
     audi_dis_create(screen);
     /* Above every tach face, under the pop-ups. */
     rec_badge_create(screen);
+    link_banner_create(screen);
 
     air_overlay_create(screen);
     climate_overlay_create(screen);

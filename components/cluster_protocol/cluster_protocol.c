@@ -572,6 +572,38 @@ cluster_protocol_result_t cluster_logging_status_decode(
     return CLUSTER_PROTOCOL_OK;
 }
 
+/* Encode, decode and encode again: the bytes must match (no struct padding compared). */
+static bool steering_self_test(void)
+{
+    const cluster_steering_command_t command = {
+        .power_on = true, .start_now = true, .manual_assist = 55U, .parking_assist = 100U,
+        .highway_assist = 35U, .full_below_kph = 30U, .min_above_kph = 300U};
+    uint8_t first[CLUSTER_STEERING_STATE_PAYLOAD_SIZE];
+    uint8_t second[CLUSTER_STEERING_STATE_PAYLOAD_SIZE];
+    cluster_steering_command_t command_back;
+    if (cluster_steering_command_encode(&command, first, sizeof(first)) != CLUSTER_PROTOCOL_OK ||
+        cluster_steering_command_decode(first, CLUSTER_STEERING_COMMAND_PAYLOAD_SIZE,
+                                        &command_back) != CLUSTER_PROTOCOL_OK ||
+        cluster_steering_command_encode(&command_back, second, sizeof(second)) != CLUSTER_PROTOCOL_OK ||
+        memcmp(first, second, CLUSTER_STEERING_COMMAND_PAYLOAD_SIZE) != 0 ||
+        !command_back.start_now || command_back.min_above_kph != 300U) {
+        return false;
+    }
+    const cluster_steering_state_t state = {
+        .connected = true, .running = true, .holding = true, .phase = CLUSTER_STEERING_RUNNING,
+        .assist = 60U, .target = 35U, .sense_mv = 1580U, .manual_assist = 50U,
+        .parking_assist = 100U, .highway_assist = 35U, .full_below_kph = 30U,
+        .min_above_kph = 110U};
+    cluster_steering_state_t state_back;
+    return cluster_steering_state_encode(&state, first, sizeof(first)) == CLUSTER_PROTOCOL_OK &&
+           cluster_steering_state_decode(first, sizeof(first), &state_back) ==
+               CLUSTER_PROTOCOL_OK &&
+           cluster_steering_state_encode(&state_back, second, sizeof(second)) ==
+               CLUSTER_PROTOCOL_OK &&
+           memcmp(first, second, sizeof(first)) == 0 && state_back.holding &&
+           state_back.sense_mv == 1580U;
+}
+
 bool cluster_protocol_self_test(void)
 {
     const uint8_t payload[] = {0x50, 0x34};
@@ -585,7 +617,8 @@ bool cluster_protocol_self_test(void)
                CLUSTER_PROTOCOL_OK &&
            view.type == CLUSTER_MSG_HEARTBEAT && view.sequence == 1U &&
            view.payload_size == sizeof(payload) &&
-           memcmp(view.payload, payload, sizeof(payload)) == 0;
+           memcmp(view.payload, payload, sizeof(payload)) == 0 &&
+           steering_self_test();
 }
 
 static bool climate_positions_valid(uint8_t fan, uint8_t mode, uint8_t temp)
@@ -827,6 +860,137 @@ cluster_protocol_result_t cluster_exhaust_state_decode(
         .learned_mask = payload[2],
         .learning = payload[3],
         .learn_result = payload[4],
+    };
+    return CLUSTER_PROTOCOL_OK;
+}
+
+static bool steering_settings_valid(uint8_t manual, uint8_t parking, uint8_t highway,
+                                    uint16_t full_below, uint16_t min_above)
+{
+    return manual <= 100U && parking <= 100U && highway <= 100U &&
+           full_below <= CLUSTER_STEERING_KPH_MAX && min_above <= CLUSTER_STEERING_KPH_MAX;
+}
+
+cluster_protocol_result_t cluster_steering_command_encode(
+    const cluster_steering_command_t *command,
+    uint8_t *payload,
+    size_t payload_capacity)
+{
+    if (!command || !payload ||
+        !steering_settings_valid(command->manual_assist, command->parking_assist,
+                                 command->highway_assist, command->full_below_kph,
+                                 command->min_above_kph)) {
+        return CLUSTER_PROTOCOL_INVALID_ARGUMENT;
+    }
+    if (payload_capacity < CLUSTER_STEERING_COMMAND_PAYLOAD_SIZE) {
+        return CLUSTER_PROTOCOL_BUFFER_TOO_SMALL;
+    }
+    payload[0] = CLUSTER_STEERING_PAYLOAD_VERSION;
+    payload[1] = (uint8_t)((command->power_on ? 1U : 0U) | (command->manual ? 2U : 0U) |
+                           (command->start_now ? 4U : 0U));
+    payload[2] = command->manual_assist;
+    payload[3] = command->parking_assist;
+    payload[4] = command->highway_assist;
+    payload[5] = (uint8_t)command->full_below_kph;
+    payload[6] = (uint8_t)(command->full_below_kph >> 8);
+    payload[7] = (uint8_t)command->min_above_kph;
+    payload[8] = (uint8_t)(command->min_above_kph >> 8);
+    return CLUSTER_PROTOCOL_OK;
+}
+
+cluster_protocol_result_t cluster_steering_command_decode(
+    const uint8_t *payload,
+    size_t payload_size,
+    cluster_steering_command_t *command)
+{
+    if (!payload || !command) return CLUSTER_PROTOCOL_INVALID_ARGUMENT;
+    if (payload_size != CLUSTER_STEERING_COMMAND_PAYLOAD_SIZE) {
+        return CLUSTER_PROTOCOL_BAD_LENGTH;
+    }
+    if (payload[0] != CLUSTER_STEERING_PAYLOAD_VERSION) {
+        return CLUSTER_PROTOCOL_BAD_VERSION;
+    }
+    const uint16_t full_below = (uint16_t)(payload[5] | (payload[6] << 8));
+    const uint16_t min_above = (uint16_t)(payload[7] | (payload[8] << 8));
+    if (!steering_settings_valid(payload[2], payload[3], payload[4], full_below, min_above)) {
+        return CLUSTER_PROTOCOL_INVALID_ARGUMENT;
+    }
+    *command = (cluster_steering_command_t){
+        .power_on = (payload[1] & 1U) != 0U,
+        .manual = (payload[1] & 2U) != 0U,
+        .start_now = (payload[1] & 4U) != 0U,
+        .manual_assist = payload[2],
+        .parking_assist = payload[3],
+        .highway_assist = payload[4],
+        .full_below_kph = full_below,
+        .min_above_kph = min_above,
+    };
+    return CLUSTER_PROTOCOL_OK;
+}
+
+cluster_protocol_result_t cluster_steering_state_encode(
+    const cluster_steering_state_t *state,
+    uint8_t *payload,
+    size_t payload_capacity)
+{
+    if (!state || !payload || state->phase >= CLUSTER_STEERING_PHASE_COUNT) {
+        return CLUSTER_PROTOCOL_INVALID_ARGUMENT;
+    }
+    if (payload_capacity < CLUSTER_STEERING_STATE_PAYLOAD_SIZE) {
+        return CLUSTER_PROTOCOL_BUFFER_TOO_SMALL;
+    }
+    payload[0] = CLUSTER_STEERING_PAYLOAD_VERSION;
+    payload[1] = (uint8_t)((state->connected ? 1U : 0U) | (state->power_on ? 2U : 0U) |
+                           (state->manual ? 4U : 0U) | (state->running ? 8U : 0U) |
+                           (state->speed_live ? 16U : 0U) | (state->holding ? 32U : 0U));
+    payload[2] = state->phase;
+    payload[3] = state->delay_left_s;
+    payload[4] = state->assist;
+    payload[5] = state->target;
+    payload[6] = (uint8_t)state->sense_mv;
+    payload[7] = (uint8_t)(state->sense_mv >> 8);
+    payload[8] = state->manual_assist;
+    payload[9] = state->parking_assist;
+    payload[10] = state->highway_assist;
+    payload[11] = (uint8_t)state->full_below_kph;
+    payload[12] = (uint8_t)(state->full_below_kph >> 8);
+    payload[13] = (uint8_t)state->min_above_kph;
+    payload[14] = (uint8_t)(state->min_above_kph >> 8);
+    return CLUSTER_PROTOCOL_OK;
+}
+
+cluster_protocol_result_t cluster_steering_state_decode(
+    const uint8_t *payload,
+    size_t payload_size,
+    cluster_steering_state_t *state)
+{
+    if (!payload || !state) return CLUSTER_PROTOCOL_INVALID_ARGUMENT;
+    if (payload_size != CLUSTER_STEERING_STATE_PAYLOAD_SIZE) {
+        return CLUSTER_PROTOCOL_BAD_LENGTH;
+    }
+    if (payload[0] != CLUSTER_STEERING_PAYLOAD_VERSION) {
+        return CLUSTER_PROTOCOL_BAD_VERSION;
+    }
+    if (payload[2] >= CLUSTER_STEERING_PHASE_COUNT) {
+        return CLUSTER_PROTOCOL_INVALID_ARGUMENT;
+    }
+    *state = (cluster_steering_state_t){
+        .connected = (payload[1] & 1U) != 0U,
+        .power_on = (payload[1] & 2U) != 0U,
+        .manual = (payload[1] & 4U) != 0U,
+        .running = (payload[1] & 8U) != 0U,
+        .speed_live = (payload[1] & 16U) != 0U,
+        .holding = (payload[1] & 32U) != 0U,
+        .phase = payload[2],
+        .delay_left_s = payload[3],
+        .assist = payload[4],
+        .target = payload[5],
+        .sense_mv = (uint16_t)(payload[6] | (payload[7] << 8)),
+        .manual_assist = payload[8],
+        .parking_assist = payload[9],
+        .highway_assist = payload[10],
+        .full_below_kph = (uint16_t)(payload[11] | (payload[12] << 8)),
+        .min_above_kph = (uint16_t)(payload[13] | (payload[14] << 8)),
     };
     return CLUSTER_PROTOCOL_OK;
 }
